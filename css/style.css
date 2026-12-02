@@ -795,3 +795,10 @@ body.com-camera { overflow: hidden; }
 .atd-dica-teclado { font-size: 12.5px; color: var(--suave); margin: -8px 0 14px; line-height: 1.45; }
 .atd-dica-teclado b { color: #dbe4f5; }
 .cam-moldura.vertical { width: min(80vw, calc(68vh * 0.631)); aspect-ratio: 0.631; }
+
+/* ---------- PDF da lista (celular) ---------- */
+.pdf-espera { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, .6); display: grid; place-items: center; padding: 20px; }
+.pdf-caixa { background: #101a30; border: 1px solid var(--borda); border-radius: 18px; padding: 20px; width: min(360px, 100%); display: flex; flex-direction: column; gap: 10px; text-align: center; color: var(--texto); }
+.pdf-caixa b { font-size: 17px; }
+.pdf-caixa small { color: var(--suave); word-break: break-all; }
+.pdf-caixa .btn { justify-content: center; text-decoration: none; }
