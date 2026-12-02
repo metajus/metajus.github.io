@@ -1172,6 +1172,7 @@
             <div class="pi-atalhos">${meus.length ? '<button class="btn mini" data-p="meus">Meus finais</button>' : ''}<button class="btn mini" data-p="todosS">Todos</button></div>
             <div class="chips pi-seqs">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1].map((n) => `<button type="button" class="chip${seqs.has(n) ? ' on' : ''}" data-s="${n}">${n < 0 ? 'Sem final' : n}</button>`).join('')}</div>
           </div>
+          ${cfg.pendentes ? `<label class="check pi-pend"><input type="checkbox" id="piPend" checked> Só os <b>pendentes</b> (sem os já cumpridos)</label>` : ''}
           <div class="pi-bloco">
             <div class="pi-tit"><span class="num">3</span> Como sair no papel?</div>
             <div class="pi-modos">
@@ -1186,6 +1187,11 @@
     document.body.classList.add('com-painel');
     const fechar = () => { fundo.remove(); document.body.classList.remove('com-painel'); };
     const conta = () => {
+      if (cfg.contar) {
+        const n = cfg.contar([...sel], seqs, !!($('#piPend', fundo) || {}).checked);
+        $('#piConta', fundo).innerHTML = `<b>${n.toLocaleString('pt-BR')}</b> processo(s) para imprimir · cerca de ${Math.max(1, Math.ceil(n / 36))} folha(s)`;
+        return;
+      }
       const n = cfg.filas.filter((f) => sel.has(f.nome)).reduce((a, f) => a + f.qtd, 0);
       $('#piConta', fundo).textContent = `${sel.size} fila(s) · até ${n.toLocaleString('pt-BR')} processos, antes de filtrar os finais`;
     };
@@ -1193,7 +1199,7 @@
     fundo.addEventListener('click', async (e) => {
       if (e.target === fundo) return fechar();
       const b = e.target.closest('[data-p],[data-s]'); if (!b) return;
-      if (b.dataset.s != null) { const n = +b.dataset.s; seqs.has(n) ? seqs.delete(n) : seqs.add(n); b.classList.toggle('on', seqs.has(n)); return; }
+      if (b.dataset.s != null) { const n = +b.dataset.s; seqs.has(n) ? seqs.delete(n) : seqs.add(n); b.classList.toggle('on', seqs.has(n)); return conta(); }
       const p = b.dataset.p;
       if (p === 'fechar') return fechar();
       if (p === 'todasF' || p === 'nenhumaF') {
@@ -1203,7 +1209,7 @@
       if (p === 'meus' || p === 'todosS') {
         seqs.clear(); (p === 'meus' ? meus : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1]).forEach((n) => seqs.add(n));
         $$('.pi-seqs .chip', fundo).forEach((c) => c.classList.toggle('on', seqs.has(+c.dataset.s)));
-        return;
+        return conta();
       }
       if (p === 'imprimir') {
         if (!sel.size) { UI.toast('Escolha pelo menos uma fila.', 'erro'); return; }
@@ -1212,7 +1218,7 @@
         painelPrefs = { modo }; try { localStorage.setItem('mj_impr', JSON.stringify(painelPrefs)); } catch (_) {}
         b.disabled = true; b.textContent = 'Preparando…';
         let rows;
-        try { rows = await cfg.carregar([...sel]); }
+        try { rows = await cfg.carregar([...sel], { pendentes: !!($('#piPend', fundo) || {}).checked }); }
         catch (err) { UI.toast(err.message || String(err), 'erro'); b.disabled = false; b.innerHTML = `${ic('imprimir')} Imprimir`; return; }
         rows = rows.filter((r) => seqs.has(r.seq == null ? -1 : r.seq));
         b.disabled = false; b.innerHTML = `${ic('imprimir')} Imprimir`;
@@ -1249,6 +1255,7 @@
       $$('.pi-fila', fundo).forEach((l) => { l.style.display = !t || semAcento(l.textContent).includes(t) ? '' : 'none'; });
     });
     $('.pi-filas', fundo).addEventListener('change', (e) => { const i = e.target; if (i.type !== 'checkbox') return; i.checked ? sel.add(i.value) : sel.delete(i.value); conta(); });
+    if ($('#piPend', fundo)) $('#piPend', fundo).addEventListener('change', conta);
   }
 
   // Abre o painel a partir da tela de Filas
@@ -1279,23 +1286,32 @@
   // Abre o painel a partir da tela de Processos Parados
   function painelParados() {
     const st = estadoParados;
-    const base = S.processos.filter((p) => p.local === st.local);
+    const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
+    const m2 = m2Mapa();
+    const digitos = (st.busca || '').replace(/\D/g, '');
+    // Mesmos filtros da tela: local, faixa (e acima), busca e Meta 2
+    const base = S.processos.filter((p) => p.local === st.local &&
+      (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa)) &&
+      (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
+      (!st.soMeta2 || m2.has(p.numero)));
     const cont = new Map();
     base.forEach((p) => cont.set(p.fila || '', (cont.get(p.fila || '') || 0) + 1));
     const filas = [...cont.entries()].sort((a, b) => b[1] - a[1]).map(([nome, qtd]) => ({ nome, qtd }));
-    const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
-    const m2 = m2Mapa();
+    const filtrar = (sel, seqs, pend) => {
+      const s = new Set(sel);
+      return base.filter((p) => s.has(p.fila || '') && (!seqs || seqs.has(p.sequencial == null ? -1 : p.sequencial)) && (!pend || !cumpridos.has(p.numero)));
+    };
+    const faixaTxt = st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ' · todas as faixas';
     abrirPainelImpressao({
-      titulo: 'Processos parados', sub: st.local + (st.soMeta2 ? ' · só Meta 2' : '') + ' · mais parados primeiro',
+      titulo: 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.soMeta2 ? ' · só Meta 2' : '') + ' · mais parados primeiro',
       filas, filasIniciais: st.fila ? [st.fila] : null, seqsIniciais: st.seqs,
+      pendentes: true,
+      contar: (sel, seqs, pend) => filtrar(sel, seqs, pend).length,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
-      carregar: async (sel) => {
-        const s = new Set(sel);
-        return base.filter((p) => s.has(p.fila || '') && (!st.soMeta2 || m2.has(p.numero)))
-          .sort((a, b) => b.faixa - a.faixa || a.numero.localeCompare(b.numero))
-          .map((p) => { const c = cumpridos.get(p.numero); return { numero: p.numero, seq: p.sequencial, fila: p.fila,
-            linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; });
-      }
+      carregar: async (sel, op) => filtrar(sel, null, op && op.pendentes)
+        .sort((a, b) => b.faixa - a.faixa || a.numero.localeCompare(b.numero))
+        .map((p) => { const c = cumpridos.get(p.numero); return { numero: p.numero, seq: p.sequencial, fila: p.fila,
+          linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
     });
   }
 
