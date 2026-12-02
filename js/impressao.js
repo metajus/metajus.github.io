@@ -320,20 +320,15 @@
       const nome = (titulo || 'MetaJus').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) + '.pdf';
       const arquivo = new File([bytes], nome, { type: 'application/pdf' });
       const url = URL.createObjectURL(arquivo);
-      const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [arquivo] }));
       espera.innerHTML = `<div class="pdf-caixa">
           <b>PDF pronto</b><small>${paginas.length} folha(s) · ${nome}</small>
           <a class="btn primario" href="${url}" target="_blank" rel="noopener" data-a="abrir">Abrir PDF para imprimir</a>
-          ${podeCompartilhar ? '<button type="button" class="btn" data-a="comp">Compartilhar / Imprimir…</button>' : ''}
           <a class="btn" href="${url}" download="${nome}" data-a="baixar">Salvar no celular</a>
           <button type="button" class="btn mini" data-a="fechar">Fechar</button>
         </div>`;
       espera.addEventListener('click', async (e) => {
         const b = e.target.closest('[data-a]');
         if (e.target === espera || (b && b.dataset.a === 'fechar')) { espera.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
-        if (b && b.dataset.a === 'comp') {
-          try { await navigator.share({ files: [arquivo], title: titulo }); } catch (_) {}
-        }
       });
     } catch (e) { espera.remove(); throw e; }
   }
