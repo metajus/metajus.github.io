@@ -141,6 +141,9 @@
     if (!area) { area = document.createElement('div'); area.id = 'areaImpressao'; document.body.appendChild(area); }
     area.innerHTML = html;
     area.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+    // No celular as listas viram um PDF pronto: não dependem do navegador
+    // (modo escuro do Samsung Internet, Chrome etc. deixavam a folha preta).
+    if (tipo === 'lista' && ehCelular()) { return pdfLista(area, titulo).catch((e) => { console.error(e); aviso('Não consegui gerar o PDF: ' + (e.message || e)); }); }
     let pag = document.getElementById('estiloPagina');
     if (!pag) { pag = document.createElement('style'); pag.id = 'estiloPagina'; document.head.appendChild(pag); }
     pag.textContent = tipo === 'lista' ? '@page { size: A4; margin: 12mm 11mm 14mm; }' : '@page { size: A4; margin: 0; }';
@@ -157,7 +160,7 @@
     // No celular (Chrome Android, Safari) o window.print() não espera: o "afterprint" chega
     // na hora, antes de a folha ser gerada, e a impressão saía com a tela do app.
     // Lá as classes só saem quando a pessoa voltar a tocar no app.
-    const celular = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+    const celular = ehCelular();
     const inicio = Date.now();
     const toque = () => { if (Date.now() - inicio > 1500) fim(); };
     if (celular) document.addEventListener('pointerdown', toque, true);
@@ -174,5 +177,166 @@
     });
   }
 
-  window.Impressao = { documento, copiaDocumento, tabela, imprimir, dataExtenso, hojeISO, CAB, ROD };
+  function ehCelular() {
+    return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  }
+  function aviso(msg) { if (window.UI && UI.toast) UI.toast(msg, 'erro'); else alert(msg); }
+
+  // ------------------- Lista em PDF (celular) -------------------
+  let libPdf = null;
+  function carregarPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    if (!libPdf) libPdf = new Promise((ok, erro) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js';
+      sc.onload = () => ok(window.PDFLib);
+      sc.onerror = () => { libPdf = null; erro(new Error('sem internet para montar o PDF')); };
+      document.head.appendChild(sc);
+    });
+    return libPdf;
+  }
+
+  async function pdfLista(area, titulo) {
+    const espera = document.createElement('div');
+    espera.className = 'pdf-espera';
+    espera.innerHTML = '<div class="pdf-caixa"><b>Preparando o PDF…</b></div>';
+    document.body.appendChild(espera);
+    try {
+      const { PDFDocument, StandardFonts, rgb } = await carregarPdfLib();
+      const doc = await PDFDocument.create();
+      doc.setTitle(titulo); doc.setCreator('MetaJus');
+      const fN = await doc.embedFont(StandardFonts.Helvetica);
+      const fB = await doc.embedFont(StandardFonts.HelveticaBold);
+      let logo = null;
+      try { logo = await doc.embedPng(await fetch('icons/pj-al-logo.png').then((r) => r.arrayBuffer())); } catch (_) {}
+
+      // Troca caracteres que a fonte padrão do PDF não tem
+      const okCh = new Map();
+      const limpo = (t) => [...String(t == null ? '' : t).replace(/\s+/g, ' ').trim()].map((c) => {
+        if (!okCh.has(c)) { try { fN.encodeText(c); fB.encodeText(c); okCh.set(c, c); } catch (_) { okCh.set(c, c === '✓' ? 'v' : c === '✕' ? 'x' : '?'); } }
+        return okCh.get(c);
+      }).join('');
+      const larg = (t, f, tam) => f.widthOfTextAtSize(t, tam);
+      const quebrar = (t, f, tam, max) => {
+        const linhas = []; let atual = '';
+        for (const p of t.split(' ')) {
+          const tenta = atual ? atual + ' ' + p : p;
+          if (larg(tenta, f, tam) <= max) { atual = tenta; continue; }
+          if (atual) linhas.push(atual);
+          atual = p;
+          while (larg(atual, f, tam) > max && atual.length > 1) { // palavra maior que a coluna
+            let k = atual.length; while (k > 1 && larg(atual.slice(0, k), f, tam) > max) k--;
+            linhas.push(atual.slice(0, k)); atual = atual.slice(k);
+          }
+        }
+        if (atual || !linhas.length) linhas.push(atual);
+        return linhas;
+      };
+
+      const W = 595.28, H = 841.89, ML = 31, MR = 31, MT = 34, MB = 40;
+      const LW = W - ML - MR;
+      const PRETO = rgb(0, 0, 0), CINZA = rgb(0.27, 0.27, 0.27), BORDA = rgb(0.55, 0.55, 0.55);
+      const CAB_FUNDO = rgb(0.875, 0.902, 0.949), ZEBRA = rgb(0.957, 0.965, 0.98);
+      const T = 8.6, TC = 8, PAD = 3, LH = T * 1.25;
+      const paginas = [];
+      let pg, y;
+      const novaPagina = () => { pg = doc.addPage([W, H]); paginas.push(pg); y = H - MT; };
+      const texto = (t, x, yy, f, tam, cor) => pg.drawText(t, { x, y: yy, font: f, size: tam, color: cor || PRETO });
+
+      for (const folha of area.querySelectorAll('.folha-lista')) {
+        novaPagina();
+        // Cabeçalho do Judiciário
+        let xT = ML;
+        if (logo) { const h = 30, w = logo.width / logo.height * h; pg.drawImage(logo, { x: ML, y: y - h, width: w, height: h }); xT = ML + w + 7; }
+        texto(limpo('PODER JUDICIÁRIO DO ESTADO DE ALAGOAS'), xT, y - 11, fB, 9);
+        texto(limpo('Juízo de Direito da Comarca de Santa Luzia do Norte'), xT, y - 22, fN, 9);
+        y -= 35;
+        pg.drawLine({ start: { x: ML, y }, end: { x: W - MR, y }, thickness: 0.8, color: PRETO });
+        y -= 20;
+        const h1 = folha.querySelector('h1');
+        if (h1) for (const l of quebrar(limpo(h1.textContent), fB, 13.5, LW)) { texto(l, ML, y, fB, 13.5); y -= 16; }
+        const sub = folha.querySelector('.fll-sub');
+        if (sub) { for (const l of quebrar(limpo(sub.textContent), fN, 8.6, LW)) { texto(l, ML, y, fN, 8.6, CINZA); y -= 11; } }
+        y -= 6;
+
+        // Tabela
+        const cab = [...folha.querySelectorAll('thead th')].map((th) => limpo(th.textContent));
+        const linhas = [...folha.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => limpo(td.textContent)));
+        const nCol = cab.length;
+        // Larguras: pelo maior texto de cada coluna, sem passar do espaço da folha
+        const nat = cab.map((c, j) => {
+          let m = larg(c, fB, TC);
+          for (const l of linhas) m = Math.max(m, larg(l[j] || '', fN, T));
+          return Math.min(m, 260) + PAD * 2 + 1;
+        });
+        let soma = nat.reduce((a, b) => a + b, 0);
+        let ws = nat.slice();
+        if (soma > LW) {
+          // encolhe só as colunas largas (as de texto), mantendo as estreitas inteiras
+          const fixo = nat.map((w) => w <= 70);
+          const somaFixo = nat.reduce((a, w, j) => a + (fixo[j] ? w : 0), 0);
+          const somaVar = soma - somaFixo;
+          ws = nat.map((w, j) => fixo[j] ? w : w * (LW - somaFixo) / somaVar);
+        } else ws = nat.map((w) => w * LW / soma);
+        const xs = []; let acc = ML; ws.forEach((w) => { xs.push(acc); acc += w; });
+        const alinhaDir = cab.map((c, j) => j === 0 || [...folha.querySelectorAll('thead th')][j].classList.contains('num'));
+
+        const desenharCab = () => {
+          const ls = cab.map((c, j) => quebrar(c, fB, TC, ws[j] - PAD * 2));
+          const h = Math.max(...ls.map((x) => x.length)) * TC * 1.25 + PAD * 2;
+          pg.drawRectangle({ x: ML, y: y - h, width: LW, height: h, color: CAB_FUNDO, borderColor: BORDA, borderWidth: 0.5 });
+          ls.forEach((l, j) => {
+            if (j) pg.drawLine({ start: { x: xs[j], y }, end: { x: xs[j], y: y - h }, thickness: 0.5, color: BORDA });
+            l.forEach((t, k) => texto(t, alinhaDir[j] ? xs[j] + ws[j] - PAD - larg(t, fB, TC) : xs[j] + PAD, y - PAD - TC - k * TC * 1.25 + 1.5, fB, TC));
+          });
+          y -= h;
+        };
+        desenharCab();
+        linhas.forEach((l, i) => {
+          const ls = l.map((v, j) => quebrar(v, fN, T, ws[j] - PAD * 2));
+          const h = Math.max(1, ...ls.map((x) => x.length)) * LH + PAD * 2 - 2;
+          if (y - h < MB) { novaPagina(); desenharCab(); }
+          pg.drawRectangle({ x: ML, y: y - h, width: LW, height: h, color: i % 2 ? ZEBRA : rgb(1, 1, 1), borderColor: BORDA, borderWidth: 0.5 });
+          ls.forEach((ll, j) => {
+            if (j) pg.drawLine({ start: { x: xs[j], y }, end: { x: xs[j], y: y - h }, thickness: 0.5, color: BORDA });
+            ll.forEach((t, k) => texto(t, alinhaDir[j] ? xs[j] + ws[j] - PAD - larg(t, fN, T) : xs[j] + PAD, y - PAD - T - k * LH + 1.5, fN, T, j === 0 ? CINZA : PRETO));
+          });
+          y -= h;
+        });
+        const rod = folha.querySelector('.fll-rod');
+        if (rod) {
+          y -= 12;
+          if (y < MB) { novaPagina(); }
+          for (const l of quebrar(limpo(rod.textContent), fN, 7.8, LW)) { texto(l, ML, y, fN, 7.8, CINZA); y -= 10; }
+        }
+      }
+      // Número das folhas
+      paginas.forEach((p, i) => {
+        const t = `${i + 1}/${paginas.length}`;
+        p.drawText(t, { x: W - MR - fN.widthOfTextAtSize(t, 8), y: 20, font: fN, size: 8, color: CINZA });
+      });
+
+      const bytes = await doc.save();
+      const nome = (titulo || 'MetaJus').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) + '.pdf';
+      const arquivo = new File([bytes], nome, { type: 'application/pdf' });
+      const url = URL.createObjectURL(arquivo);
+      const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [arquivo] }));
+      espera.innerHTML = `<div class="pdf-caixa">
+          <b>PDF pronto</b><small>${paginas.length} folha(s) · ${nome}</small>
+          <a class="btn primario" href="${url}" target="_blank" rel="noopener" data-a="abrir">Abrir PDF para imprimir</a>
+          ${podeCompartilhar ? '<button type="button" class="btn" data-a="comp">Compartilhar / Imprimir…</button>' : ''}
+          <a class="btn" href="${url}" download="${nome}" data-a="baixar">Salvar no celular</a>
+          <button type="button" class="btn mini" data-a="fechar">Fechar</button>
+        </div>`;
+      espera.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-a]');
+        if (e.target === espera || (b && b.dataset.a === 'fechar')) { espera.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
+        if (b && b.dataset.a === 'comp') {
+          try { await navigator.share({ files: [arquivo], title: titulo }); } catch (_) {}
+        }
+      });
+    } catch (e) { espera.remove(); throw e; }
+  }
+
+  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, dataExtenso, hojeISO, CAB, ROD };
 })();
