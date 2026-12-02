@@ -146,13 +146,22 @@
     pag.textContent = tipo === 'lista' ? '@page { size: A4; margin: 12mm 11mm 14mm; }' : '@page { size: A4; margin: 0; }';
     const tituloAntes = document.title;
     document.title = titulo;
+    document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
     document.body.classList.add('imprimindo', tipo === 'lista' ? 'imprimindo-lista' : 'imprimindo-doc');
     const fim = () => {
       document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
       document.title = tituloAntes;
       window.removeEventListener('afterprint', fim);
+      document.removeEventListener('pointerdown', toque, true);
     };
-    window.addEventListener('afterprint', fim);
+    // No celular (Chrome Android, Safari) o window.print() não espera: o "afterprint" chega
+    // na hora, antes de a folha ser gerada, e a impressão saía com a tela do app.
+    // Lá as classes só saem quando a pessoa voltar a tocar no app.
+    const celular = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+    const inicio = Date.now();
+    const toque = () => { if (Date.now() - inicio > 1500) fim(); };
+    if (celular) document.addEventListener('pointerdown', toque, true);
+    else window.addEventListener('afterprint', fim);
     // Espera as imagens da folha carregarem antes de abrir a impressão
     const imgs = [...area.querySelectorAll('img')].filter((i) => !i.complete);
     Promise.all(imgs.map((i) => new Promise((r) => { i.onload = i.onerror = r; }))).then(() => {
@@ -160,7 +169,7 @@
         // As classes só valem na impressão (@media print); se o celular não avisar
         // o fim da impressão, ficam até a próxima — na tela não mudam nada.
         try { window.print(); } catch (e) { fim(); throw e; }
-        setTimeout(() => { if (document.title === titulo) document.title = tituloAntes; }, 5000);
+        if (!celular) setTimeout(() => { if (document.title === titulo) document.title = tituloAntes; }, 5000);
       }, 60);
     });
   }
