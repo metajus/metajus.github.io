@@ -2042,6 +2042,32 @@
   async function previaParados(f, alvo, depois) {
     const res = await Parser.lerParados(f);
     const r = res.resumo;
+    // O SAJ Insights às vezes exporta sem "Cartório/Gabinete" e sem "Fila/Fluxo" (colunas vazias).
+    // Nesse caso, mantém esses dados da base atual para os processos que continuam na lista.
+    const semLocal = !r.porLocal['Cartório'] && !r.porLocal['Gabinete'];
+    const semFila = !r.comFila;
+    let herdados = 0, faltando = 0;
+    if (semLocal || semFila) {
+      let base = S.processos || [];
+      try { base = await DB.listarProcessos(); } catch (e) { /* usa o que já está carregado */ }
+      const antes = new Map(base.map((p) => [p.numero, p]));
+      for (const it of res.itens) {
+        const a = antes.get(it.numero);
+        if (!a) { faltando++; continue; }
+        let h = false;
+        if (semLocal && !it.local && a.local) { it.local = a.local; h = true; }
+        if (semFila && !it.fila && a.fila) { it.fila = a.fila; h = true; }
+        if (semFila && !it.fluxo && a.fluxo) { it.fluxo = a.fluxo; h = true; }
+        if (h) herdados++; else faltando++;
+      }
+      r.porLocal = { 'Cartório': 0, 'Gabinete': 0, '': 0 };
+      for (const it of res.itens) r.porLocal[it.local] = (r.porLocal[it.local] || 0) + 1;
+      r.comFila = res.itens.filter((x) => x.fila).length;
+      r.herdados = herdados;
+    }
+    const avisoColunas = (semLocal || semFila) ? `<div class="alerta-txt"><b>Atenção:</b> esta planilha veio do SAJ Insights <b>sem ${[semLocal && 'Cartório/Gabinete', semFila && 'Fila/Fluxo'].filter(Boolean).join(' e sem ')}</b> (colunas vazias).
+        ${herdados ? `Mantive esses dados da base anterior para <b>${herdados}</b> processo(s).` : ''}
+        ${faltando ? `<b>${faltando}</b> processo(s) vão ficar "Sem local". Se puder, exporte de novo no SAJ Insights com essas colunas preenchidas.` : ''}</div>` : '';
     const faixas = Object.keys(r.porFaixa).map(Number).sort((a, b) => b - a);
     const ant = S.importacoes[0];
     alvo.innerHTML = `
@@ -2050,6 +2076,7 @@
         <div class="mini-faixas">${faixas.map((x) => `<span class="badge ${classeFaixa(x)}">${rotuloFaixa(x)}: ${r.porFaixa[x]}</span>`).join('')}</div>
         <div>Cartório: <b>${r.porLocal['Cartório'] || 0}</b> · Gabinete: <b>${r.porLocal['Gabinete'] || 0}</b> · Sem local: <b>${r.porLocal[''] || 0}</b></div>
         <div>Com fila do SAJ: <b>${r.comFila || 0}</b></div>
+        ${avisoColunas}
         ${r.semSequencial ? `<div class="alerta-txt">${r.semSequencial} sem sequencial no SAJ — aparecem para quem marcar "Sem sequencial" nos filtros.</div>` : ''}
         ${r.ignoradosSegredo ? `<div>${r.ignoradosSegredo} ignorado(s) por segredo de justiça</div>` : ''}
         <button class="btn primario">${ic('check')} Substituir base atual por esta</button>
