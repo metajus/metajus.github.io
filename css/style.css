@@ -814,3 +814,8 @@ body.com-camera { overflow: hidden; }
 .faixa.pr { background: linear-gradient(180deg, rgba(168, 85, 247, .22), rgba(0,0,0,.25)); }
 .faixa.pr.on { background: #8b3fd6; color: #fff; }
 .faixa.pr.on b { color: #fff; }
+
+/* Prévia em foto (celular): fica por cima da folha de verdade */
+.atd-previa { position: relative; }
+.atd-previa-foto { position: absolute; left: 10px; top: 10px; height: auto; display: block; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); pointer-events: none; }
+.atd-previa-foto[hidden] { display: none; }
