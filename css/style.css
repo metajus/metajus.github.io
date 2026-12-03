@@ -666,6 +666,8 @@ svg.graf.rosca .r-sub { fill: var(--suave); font-size: 9.5px; font-weight: 600; 
   body.imprimindo #areaImpressao { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body.imprimindo > *:not(#areaImpressao) { display: none !important; }
   body.imprimindo #areaImpressao { display: block !important; }
+  body.imprimindo #areaImpressao img.pg-img { display: block; width: 210mm; height: 296.5mm; margin: 0; break-after: page; page-break-after: always; }
+  body.imprimindo #areaImpressao img.pg-img:last-child { break-after: auto; page-break-after: auto; }
   body.imprimindo-doc .folha { margin: 0; box-shadow: none; border-radius: 0; break-after: page; }
   body.imprimindo-doc .folha mark.falta { background: none; color: #000; font-weight: 700; }
 }
