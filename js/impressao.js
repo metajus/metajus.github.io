@@ -147,12 +147,6 @@
     // No celular, a lista é desenhada como imagem de folha branca antes de imprimir:
     // assim o modo escuro do navegador (Samsung Internet etc.) não deixa a tabela preta.
     // Para o servidor nada muda: toca em Imprimir e abre a impressão do celular.
-    if (tipo === 'doc' && ehCelular() && area.querySelector('.folha') && !opcoes.direto) {
-      // se não der para desenhar como imagem, imprime do jeito antigo
-      return folhasEmImagens(area)
-        .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
-        .catch((e) => { console.error(e); imprimir(html, Object.assign({}, opcoes, { direto: true })); });
-    }
     if (tipo === 'lista' && ehCelular()) {
       return listaEmImagens(area, titulo)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
@@ -161,29 +155,22 @@
     let pag = document.getElementById('estiloPagina');
     if (!pag) { pag = document.createElement('style'); pag.id = 'estiloPagina'; document.head.appendChild(pag); }
     pag.textContent = tipo === 'lista' ? '@page { size: A4; margin: 12mm 11mm 14mm; }' : '@page { size: A4; margin: 0; }';
-    if (tipo === 'imagens') tipo = 'doc';
+    // Listas no celular viram imagens (tipo 'imagens'); documentos imprimem como sempre imprimiram.
+    const ehImagens = tipo === 'imagens';
+    if (ehImagens) tipo = 'doc';
     const tituloAntes = document.title;
     document.title = titulo;
     document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
     document.body.classList.add('imprimindo', tipo === 'lista' ? 'imprimindo-lista' : 'imprimindo-doc');
-    // Para imprimir, a página vira "clara" (senão o fundo da folha sai preto); depois volta ao escuro.
-    const metaCor = document.getElementById('metaCor');
-    if (metaCor) metaCor.setAttribute('content', 'light');
-    document.documentElement.classList.add('imprimindo-claro');
-    document.documentElement.style.colorScheme = 'light';
     const fim = () => {
-      if (metaCor) metaCor.setAttribute('content', 'dark');
-      document.documentElement.classList.remove('imprimindo-claro');
-      document.documentElement.style.colorScheme = '';
       document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
       document.title = tituloAntes;
       window.removeEventListener('afterprint', fim);
       document.removeEventListener('pointerdown', toque, true);
     };
-    // No celular (Chrome Android, Safari) o window.print() não espera: o "afterprint" chega
-    // na hora, antes de a folha ser gerada, e a impressão saía com a tela do app.
-    // Lá as classes só saem quando a pessoa voltar a tocar no app.
-    const celular = ehCelular();
+    // Só para as listas-imagem no celular: o "afterprint" pode chegar antes da folha ser gerada,
+    // então lá as classes saem quando a pessoa volta a tocar no app.
+    const celular = ehImagens && ehCelular();
     const inicio = Date.now();
     const toque = () => { if (Date.now() - inicio > 1500) fim(); };
     if (celular) document.addEventListener('pointerdown', toque, true);
