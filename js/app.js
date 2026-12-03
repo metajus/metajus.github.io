@@ -173,6 +173,7 @@
     UI.topo('MetaJus', S.perfil.nome.split(' ')[0] + ' · ' + S.perfil.setor);
     UI.render('<div class="carregando">Carregando painel…</div>');
     await carregar('processos', 'cumpridos', 'meta', 'comandos', 'repasses', 'importacoes', 'usuarios', 'meta2', 'tarefas');
+    if (S.pontoSt === undefined) { try { S.pontoSt = await DB.pontoMeuStatus(); } catch (_) { S.pontoSt = null; } }
     const tar = minhasTarefas(S.tarefas);
     const m2c = calcMeta2(S.meta2);
     const m2meus = (() => { const m2 = m2Mapa(); const seqs = new Set(S.perfil.sequenciais || []); return S.processos.filter((p) => m2.has(p.numero) && seqs.has(p.sequencial) && (S.perfil.setor === 'Híbrido' || p.local === S.perfil.setor)).length; })();
@@ -219,7 +220,8 @@
           <a class="modulo" href="#/gabinete"><span class="mod-ic">${ic('balanca')}</span><b>Gabinete e Comandos</b><small>Conclusos e determinações</small>${av.comandos.length ? `<span class="contador">${av.comandos.length}</span>` : ''}</a>
           <a class="modulo" href="#/repasses"><span class="mod-ic">${ic('setas')}</span><b>Repasse de Diligências</b><small>SISBAJUD, RENAJUD, ofícios…</small>${av.repasses.length ? `<span class="contador">${av.repasses.length}</span>` : ''}</a>
           ${ehAdmin() ? `<a class="modulo admin" href="#/admin"><span class="mod-ic">${ic('cadeado')}</span><b>Administração</b><small>Aprovar colegas, planilha e QR Code</small>${pendentesCad ? `<span class="contador">${pendentesCad}</span>` : ''}</a>` : ''}
-          <a class="modulo" href="#/conta"><span class="mod-ic">${ic('pessoa')}</span><b>Minha conta</b><small>Seus dados e senha</small></a>
+          ${ehAdmin() || (S.pontoSt && S.pontoSt.ver_extrato) ? `<a class="modulo" href="#/ponto-extrato"><span class="mod-ic">${ic('relogio')}</span><b>Ponto · Extratos</b><small>Chegada e saída da equipe</small></a>` : ''}
+          <a class="modulo" href="#/conta"><span class="mod-ic">${ic('pessoa')}</span><b>Minha conta</b><small>${S.pontoSt && S.pontoSt.participa && !S.pontoSt.tem_pin ? 'Crie seu PIN do ponto' : 'Seus dados e senha'}</small>${S.pontoSt && S.pontoSt.participa && !S.pontoSt.tem_pin ? '<span class="contador">!</span>' : ''}</a>
         </nav>
 
         <div class="cartao meu">
@@ -2519,6 +2521,8 @@
           ${equipe.map((u) => editorUsuario(u)).join('') || '<p class="dica">Ninguém ainda.</p>'}
         </div>
 
+        <div class="cartao" id="adminPonto"></div>
+
         <div class="cartao centro" id="cartaoQR">
           <h3 class="centro">${ic('qr')} QR Code de acesso</h3>
           <p class="dica">O colega aponta a câmera, abre o link, toca em "Adicionar à tela inicial" e faz o cadastro. O acesso só é liberado após sua aprovação.</p>
@@ -2539,6 +2543,8 @@
           <button class="btn perigo" id="dReset">Apagar todos os dados do demo</button>
         </div>` : ''}
       </section>`);
+
+    if (window.Ponto) Ponto.secaoAdmin($('#adminPonto'), S.usuarios);
 
     // QR Code
     try {
@@ -2628,6 +2634,7 @@
   // ======================= MINHA CONTA =======================
   function telaConta() {
     UI.topo('Minha conta', '', true);
+    S.pontoSt = undefined; // o Início confere de novo (PIN criado/trocado)
     const p = S.perfil;
     UI.render(`
       <section>
@@ -2640,6 +2647,7 @@
           ${UI.chipsSeq(p.sequenciais, 'contaSeq').replace('class="chips-seq"', 'class="chips-seq so-leitura"')}
           <p class="dica">Para mudar setor ou sequenciais, peça ao administrador.</p>
         </div>
+        <div id="contaPonto"></div>
         <form class="cartao" id="fSenha">
           <h3>${ic('cadeado')} Trocar senha</h3>
           <label>Nova senha<input type="password" id="cNova" minlength="6" required autocomplete="new-password"></label>
@@ -2653,6 +2661,7 @@
       UI.ocupado($('#fSenha button'), async () => { await DB.trocarSenha($('#cNova').value); $('#cNova').value = ''; UI.toast('Senha alterada.', 'ok'); });
     });
     $('#cSair').addEventListener('click', sair);
+    if (window.Ponto) Ponto.cartaoConta($('#contaPonto'));
   }
 
   async function sair() { await DB.sair(); S.perfil = null; location.hash = '#/'; rotear(); }
@@ -2687,6 +2696,8 @@
   async function rotearUmaVez() {
     if (App.recuperandoSenha) return Auth.telaNovaSenha();
     const rota = (location.hash.replace(/^#/, '').split('?')[0]) || '/';
+    // Terminal de Ponto: funciona sem login, só no computador autorizado (ver js/ponto.js)
+    if (rota === '/ponto' && window.Ponto) { transicao(rota); return Ponto.telaTerminal(); }
     let sessao;
     try { sessao = await DB.sessaoAtual(); }
     catch (e) { UI.render(`<div class="vazio">${esc(e.message)}</div>`); return; }
@@ -2703,13 +2714,15 @@
       estadoParados = estadoParadosInicial();
       estadoGab.faixa = null; estadoGab.filtroCmd = 'aberto';
       estadoRep.aba = 'para';
+      S.pontoSt = undefined;
     }
 
     UI.nav(rota === '/meta2' ? '/meta' : ['/', '/parados', '/filas', '/meta', '/gabinete', '/repasses'].includes(rota) ? rota : '');
     transicao(rota);
     const telas = {
       '/': telaInicio, '/parados': telaParados, '/filas': telaFilas, '/meta2': telaMeta2, '/meta': telaMeta, '/gabinete': telaGabinete,
-      '/repasses': telaRepasses, '/admin': telaAdmin, '/conta': telaConta, '/tarefas': telaTarefas, '/atendimentos': telaAtendimentos
+      '/repasses': telaRepasses, '/admin': telaAdmin, '/conta': telaConta, '/tarefas': telaTarefas, '/atendimentos': telaAtendimentos,
+      '/ponto-extrato': () => Ponto.telaExtrato(ehAdmin())
     };
     try { await (telas[rota] || telaInicio)(); }
     catch (e) {

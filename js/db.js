@@ -184,6 +184,20 @@
         const resumo = ok(await sb.from('tarefas_resumo').select('*'));
         return { listas, resumo };
       },
+      // ---------- Ponto (migração 6) ----------
+      async pontoParticipantes(term, segredo) { return ok(await sb.rpc('ponto_participantes', { term, segredo })) || []; },
+      async pontoBater(term, segredo, usuario, pin, tipo) { return ok(await sb.rpc('ponto_bater', { term, segredo, usuario, pin, tipo })); },
+      async pontoUltimaHoje(term, segredo, usuario) { return ok(await sb.rpc('ponto_ultima_hoje', { term, segredo, usuario })); },
+      async pontoMeuStatus() { return ok(await sb.rpc('ponto_meu_status')); },
+      async pontoDefinirPin(pin) { ok(await sb.rpc('ponto_definir_pin', { pin })); },
+      async pontoCriarTerminal(nome) { return ok(await sb.rpc('ponto_criar_terminal', { nome })); },
+      async pontoListarTerminais() { return ok(await sb.rpc('ponto_listar_terminais')) || []; },
+      async pontoDesativarTerminal(term) { ok(await sb.rpc('ponto_desativar_terminal', { term })); },
+      async pontoListarConfig() { return ok(await sb.rpc('ponto_listar_config')) || []; },
+      async pontoSalvarConfig(usuario, participa, verExtrato) { ok(await sb.rpc('ponto_salvar_config', { usuario, participa, ver_extrato: verExtrato })); },
+      async pontoZerarPin(usuario) { ok(await sb.rpc('ponto_zerar_pin', { usuario })); },
+      async pontoExtrato(de, ate) { return ok(await sb.rpc('ponto_extrato', { de, ate })) || []; },
+
       async criarListaTarefas(lista, itens) {
         return ok(await sb.rpc('criar_lista_tarefas', { lista, itens }));
       },
@@ -240,6 +254,7 @@
     const exigeAprovado = () => { const u = eu(); if (!u || u.status !== 'aprovado') throw new Error('Sem permissão para esta ação.'); return u; };
     const exigeAdmin = () => { const u = exigeAprovado(); if (u.role !== 'admin') throw new Error('Apenas o administrador.'); return u; };
     const copia = (x) => JSON.parse(JSON.stringify(x));
+    const pt = () => (st.ponto = st.ponto || { cfg: {}, terms: [], marcs: [] });
 
     return {
       modo: 'demo',
@@ -374,6 +389,43 @@
         });
         return { listas, resumo: [...m.values()] };
       },
+      // ---------- Ponto (demonstração: guarda neste aparelho) ----------
+      async pontoParticipantes(term, segredo) {
+        const P = pt(); const t = P.terms.find((x) => x.id === term && x.ativo && x.segredo === segredo);
+        if (!t) throw new Error('Este aparelho não está autorizado como Terminal de Ponto.');
+        return st.usuarios.filter((u) => u.status === 'aprovado' && P.cfg[u.id] && P.cfg[u.id].participa)
+          .map((u) => ({ id: u.id, nome: u.nome, tem_pin: !!P.cfg[u.id].pin })).sort((a, b) => a.nome.localeCompare(b.nome));
+      },
+      async pontoBater(term, segredo, usuario, pin, tipo) {
+        const P = pt(); const t = P.terms.find((x) => x.id === term && x.ativo && x.segredo === segredo);
+        if (!t) throw new Error('Este aparelho não está autorizado como Terminal de Ponto.');
+        const c = P.cfg[usuario]; const u = st.usuarios.find((x) => x.id === usuario);
+        if (!c || !c.participa || !u) throw new Error('Servidor não está no ponto.');
+        if (c.pin !== pin) return { ok: false, erro: 'PIN errado.' };
+        const m = { usuario_id: usuario, tipo, quando: agora(), terminal_id: term };
+        P.marcs.push(m); salvar();
+        return { ok: true, nome: u.nome, tipo, quando: m.quando };
+      },
+      async pontoUltimaHoje(term, segredo, usuario) {
+        const hoje = new Date().toDateString();
+        const ms = pt().marcs.filter((m) => m.usuario_id === usuario && new Date(m.quando).toDateString() === hoje);
+        return ms.length ? ms[ms.length - 1].tipo : null;
+      },
+      async pontoMeuStatus() { const u = exigeAprovado(); const c = pt().cfg[u.id] || {}; return { participa: !!c.participa, tem_pin: !!c.pin, ver_extrato: u.role === 'admin' || !!c.ver }; },
+      async pontoDefinirPin(pin) { const u = exigeAprovado(); const c = pt().cfg[u.id]; if (!c || !c.participa) throw new Error('Você não está no ponto.'); c.pin = pin; salvar(); },
+      async pontoCriarTerminal(nome) { exigeAdmin(); const t = { id: uid(), nome, segredo: uid() + uid(), ativo: true, criado_em: agora() }; pt().terms.push(t); salvar(); return { id: t.id, segredo: t.segredo }; },
+      async pontoListarTerminais() { exigeAdmin(); return pt().terms.map((t) => ({ id: t.id, nome: t.nome, ativo: t.ativo, criado_em: t.criado_em })); },
+      async pontoDesativarTerminal(term) { exigeAdmin(); const t = pt().terms.find((x) => x.id === term); if (t) t.ativo = false; salvar(); },
+      async pontoListarConfig() { exigeAdmin(); return Object.entries(pt().cfg).map(([id, c]) => ({ usuario_id: id, participa: !!c.participa, ver_extrato: !!c.ver, tem_pin: !!c.pin, bloqueado: false })); },
+      async pontoSalvarConfig(usuario, participa, ver) { exigeAdmin(); const P = pt(); P.cfg[usuario] = Object.assign(P.cfg[usuario] || {}, { participa, ver }); salvar(); },
+      async pontoZerarPin(usuario) { exigeAdmin(); const c = pt().cfg[usuario]; if (c) delete c.pin; salvar(); },
+      async pontoExtrato(de, ate) {
+        const u = exigeAprovado(); const P = pt();
+        if (u.role !== 'admin' && !(P.cfg[u.id] && P.cfg[u.id].ver)) throw new Error('Somente o administrador e a chefia podem ver o ponto.');
+        return P.marcs.filter((m) => { const d = new Date(m.quando).toLocaleDateString('en-CA'); return d >= de && d <= ate; })
+          .map((m) => ({ usuario_id: m.usuario_id, nome: (st.usuarios.find((x) => x.id === m.usuario_id) || {}).nome || '—', tipo: m.tipo, quando: m.quando, terminal: '' }));
+      },
+
       async criarListaTarefas(lista, itens) {
         const u = exigeAdmin();
         const id = st.seq++;
