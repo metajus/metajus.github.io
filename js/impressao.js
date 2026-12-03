@@ -139,15 +139,21 @@
   function imprimir(html, { titulo = 'MetaJus', tipo = 'doc' } = {}) {
     let area = document.getElementById('areaImpressao');
     if (!area) { area = document.createElement('div'); area.id = 'areaImpressao'; document.body.appendChild(area); }
+    area.querySelectorAll('img.pg-img').forEach((i) => { if (i.src.startsWith('blob:')) URL.revokeObjectURL(i.src); });
     area.innerHTML = html;
     area.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
-    // No celular as listas viram um PDF pronto: não dependem do navegador
-    // (modo escuro do Samsung Internet, Chrome etc. deixavam a folha preta).
-    if (tipo === 'lista' && ehCelular()) { return pdfLista(area, titulo).catch((e) => { console.error(e); aviso('Não consegui gerar o PDF: ' + (e.message || e)); }); }
-    if (tipo !== 'lista' && ehCelular() && area.querySelector('.folha')) { return pdfDocs(area, titulo).catch((e) => { console.error(e); aviso('Não consegui gerar o PDF: ' + (e.message || e)); }); }
+    // No celular, a lista é desenhada como imagem de folha branca antes de imprimir:
+    // assim o modo escuro do navegador (Samsung Internet etc.) não deixa a tabela preta.
+    // Para o servidor nada muda: toca em Imprimir e abre a impressão do celular.
+    if (tipo === 'lista' && ehCelular()) {
+      return listaEmImagens(area, titulo)
+        .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
+        .catch((e) => { console.error(e); aviso('Não consegui preparar a impressão: ' + (e.message || e)); });
+    }
     let pag = document.getElementById('estiloPagina');
     if (!pag) { pag = document.createElement('style'); pag.id = 'estiloPagina'; document.head.appendChild(pag); }
     pag.textContent = tipo === 'lista' ? '@page { size: A4; margin: 12mm 11mm 14mm; }' : '@page { size: A4; margin: 0; }';
+    if (tipo === 'imagens') tipo = 'doc';
     const tituloAntes = document.title;
     document.title = titulo;
     document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
@@ -197,9 +203,8 @@
     return libPdf;
   }
 
-  async function pdfLista(area, titulo) {
-    const espera = telaEspera();
-    try {
+  async function montarPdfLista(area, titulo) {
+    {
       const { PDFDocument, StandardFonts, rgb } = await carregarPdfLib();
       const doc = await PDFDocument.create();
       doc.setTitle(titulo); doc.setCreator('MetaJus');
@@ -314,7 +319,43 @@
         p.drawText(t, { x: W - MR - fN.widthOfTextAtSize(t, 8), y: 20, font: fN, size: 8, color: CINZA });
       });
 
-      await prontoPdf(espera, doc, titulo, paginas.length);
+      return doc;
+    }
+  }
+  async function pdfLista(area, titulo) {
+    const espera = telaEspera();
+    try { const doc = await montarPdfLista(area, titulo); await prontoPdf(espera, doc, titulo, doc.getPageCount()); }
+    catch (e) { espera.remove(); throw e; }
+  }
+
+  // Lista -> PDF -> imagens das folhas (pdf.js), para imprimir no celular sempre em branco
+  const PDFJS_CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.2.108/build/';
+  async function listaEmImagens(area, titulo) {
+    const espera = telaEspera();
+    const msg = (t) => { const b = espera.querySelector('b'); if (b) b.textContent = t; };
+    msg('Preparando a impressão…');
+    try {
+      const doc = await montarPdfLista(area, titulo);
+      const bytes = await doc.save();
+      const pdfjs = await import(window.__PDFJS || PDFJS_CDN + 'pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = window.__PDFJS_WORKER || PDFJS_CDN + 'pdf.worker.min.mjs';
+      const pdf = await pdfjs.getDocument({ data: bytes }).promise;
+      const imgs = [];
+      for (let i = 1; i <= pdf.numPages; i++) {
+        if (pdf.numPages > 1) msg(`Preparando a impressão… folha ${i} de ${pdf.numPages}`);
+        const pg = await pdf.getPage(i);
+        const vp = pg.getViewport({ scale: 2.4 });
+        const cv = document.createElement('canvas');
+        cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        const cx = cv.getContext('2d');
+        cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+        await pg.render({ canvasContext: cx, viewport: vp, canvas: cv }).promise;
+        const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.9));
+        imgs.push(URL.createObjectURL(blob));
+      }
+      pdf.destroy && pdf.destroy();
+      espera.remove();
+      return imgs.map((u) => `<img class="pg-img" src="${u}" alt="">`).join('');
     } catch (e) { espera.remove(); throw e; }
   }
 
