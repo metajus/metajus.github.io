@@ -48,6 +48,7 @@
         ok(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname }));
       },
       async trocarSenha(nova) { ok(await sb.auth.updateUser({ password: nova })); },
+      async adminDefinirSenha(usuario, nova) { ok(await sb.rpc('admin_definir_senha', { usuario, nova })); },
       aoMudarSessao(fn) { sb.auth.onAuthStateChange((evento) => fn(evento)); },
 
       async meuPerfil() {
@@ -418,6 +419,12 @@
       async pontoDesativarTerminal(term) { exigeAdmin(); const t = pt().terms.find((x) => x.id === term); if (t) t.ativo = false; salvar(); },
       async pontoListarConfig() { exigeAdmin(); return Object.entries(pt().cfg).map(([id, c]) => ({ usuario_id: id, participa: !!c.participa, ver_extrato: !!c.ver, tem_pin: !!c.pin, bloqueado: false })); },
       async pontoSalvarConfig(usuario, participa, ver) { exigeAdmin(); const P = pt(); P.cfg[usuario] = Object.assign(P.cfg[usuario] || {}, { participa, ver }); salvar(); },
+      async adminDefinirSenha(usuario, nova) {
+        exigeAdmin(); if (usuario === st.sessao) throw new Error('Para a sua própria senha, use Minha conta.');
+        if (!nova || nova.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+        if (!st.usuarios.some((x) => x.id === usuario)) throw new Error('Servidor não encontrado.');
+        st.senhas[usuario] = nova; salvar();
+      },
       async pontoZerarPin(usuario) { exigeAdmin(); const c = pt().cfg[usuario]; if (c) delete c.pin; salvar(); },
       async pontoExtrato(de, ate) {
         const u = exigeAprovado(); const P = pt();

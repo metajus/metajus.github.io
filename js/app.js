@@ -2601,8 +2601,10 @@
         <div class="proc-acoes">
           ${u.status === 'pendente' ? `<button class="btn mini ok" data-uacao="aprovar">${ic('check')} Aprovar</button><button class="btn mini perigo" data-uacao="recusar">Recusar</button>`
             : `<button class="btn mini" data-uacao="salvar">Salvar alterações</button>
+               ${eu ? '' : '<button class="btn mini secundario" data-uacao="senha">Nova senha</button>'}
                ${eu ? '' : (u.status === 'bloqueado' ? '<button class="btn mini ok" data-uacao="desbloquear">Desbloquear</button>' : '<button class="btn mini perigo" data-uacao="bloquear">Bloquear</button>')}`}
         </div>
+        <div class="u-senha" hidden></div>
       </div>`;
   }
 
@@ -2610,6 +2612,7 @@
     const b = e.target.closest('[data-uacao]'); if (!b) return;
     const box = b.closest('.usuario'); const id = box.dataset.id;
     const ac = b.dataset.uacao;
+    if (ac === 'senha' || ac === 'senhaSalvar' || ac === 'senhaCancelar') return acaoSenha(ac, box, id, b);
     const campos = {
       setor: $('#set-' + CSS.escape(id)).value,
       role: $('.u-role', box).value,
@@ -2628,6 +2631,41 @@
       UI.toast('Feito.', 'ok');
       if (id === S.perfil.id) S.perfil = await DB.meuPerfil();
       telaAdmin();
+    });
+  }
+
+  // Senha definida pelo administrador (quando o e-mail de recuperação não chega)
+  function senhaSugerida() {
+    const n = new Uint32Array(1); crypto.getRandomValues(n);
+    return 'forum' + String(1000 + (n[0] % 9000));
+  }
+  async function acaoSenha(ac, box, id, b) {
+    const area = $('.u-senha', box);
+    const u = (S.usuarios || []).find((x) => x.id === id) || {};
+    const primeiro = esc((u.nome || '').split(' ')[0] || 'o servidor');
+    if (ac === 'senhaCancelar') { area.hidden = true; area.innerHTML = ''; return; }
+    if (ac === 'senha') {
+      area.innerHTML = `
+        <p class="dica">Use quando ${primeiro} esqueceu a senha e o e-mail de recuperação não chegou. Escreva a nova senha (mínimo 6 caracteres) ou use a sugerida:</p>
+        <div class="linha">
+          <input type="text" class="u-nova" value="${senhaSugerida()}" minlength="6" autocomplete="off" spellcheck="false">
+          <button class="btn mini ok" data-uacao="senhaSalvar">Salvar senha</button>
+          <button class="btn mini" data-uacao="senhaCancelar">Cancelar</button>
+        </div>`;
+      area.hidden = false;
+      $('.u-nova', area).focus();
+      return;
+    }
+    const nova = $('.u-nova', area).value.trim();
+    if (nova.length < 6) { UI.toast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+    if (!confirmar(`Definir a nova senha de ${u.nome || 'este servidor'}? A senha antiga deixa de funcionar.`)) return;
+    await UI.ocupado(b, async () => {
+      await DB.adminDefinirSenha(id, nova);
+      area.innerHTML = `
+        <p class="u-senha-ok"><b>Pronto!</b> A nova senha de ${primeiro} é: <code>${esc(nova)}</code></p>
+        <p class="dica">Passe a senha pessoalmente. É só entrar com o e-mail de sempre e essa senha; depois dá para trocar em <b>Minha conta → Trocar senha</b>.</p>
+        <div class="linha"><button class="btn mini" data-uacao="senhaCancelar">Fechar</button></div>`;
+      UI.toast('Nova senha definida.', 'ok');
     });
   }
 
