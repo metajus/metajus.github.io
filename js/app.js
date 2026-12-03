@@ -1039,24 +1039,27 @@
     // No celular, o modo escuro do aparelho escurece a folha da prévia. Por isso, lá a prévia
     // mostra uma "foto" branca da folha por cima (imagens não são escurecidas). Ao ajustar o texto à mão,
     // a foto some e aparece a folha de verdade.
-    let tFoto = null, nFoto = 0;
-    const fotoPrevia = () => {
+    // Atualiza na hora: se já estiver tirando uma foto, tira a próxima assim que terminar
+    // (enquanto isso fica a foto anterior), para o texto ir aparecendo enquanto se digita.
+    let fotoOcupada = false, fotoPendente = false;
+    const fotoPrevia = async () => {
       if (!Impressao.ehCelular() || !Impressao.fotoFolhas) return;
-      clearTimeout(tFoto);
-      tFoto = setTimeout(async () => {
-        const caixa = $('#atdPrevia'), alvo = $('#atdEscala'); if (!caixa || !alvo) return;
-        let img = $('#atdPreviaFoto');
-        if (modo === 'editando') { if (img) img.hidden = true; return; }
-        const meu = ++nFoto;
-        try {
-          const cv = await Impressao.fotoFolhas($$('.folha', alvo));
-          if (!cv || meu !== nFoto || modo === 'editando' || !$('#atdPrevia')) return;
+      if (fotoOcupada) { fotoPendente = true; return; }
+      const caixa = $('#atdPrevia'), alvo = $('#atdEscala'); if (!caixa || !alvo) return;
+      let img = $('#atdPreviaFoto');
+      if (modo === 'editando') { if (img) img.hidden = true; return; }
+      fotoOcupada = true; fotoPendente = false;
+      try {
+        const cv = await Impressao.fotoFolhas($$('.folha', alvo), 1.2);
+        if (cv && modo !== 'editando' && $('#atdPrevia')) {
           if (!img) { img = document.createElement('img'); img.id = 'atdPreviaFoto'; img.className = 'atd-previa-foto'; img.alt = ''; caixa.appendChild(img); }
           img.src = cv.toDataURL('image/jpeg', 0.85);
           img.style.width = alvo.style.width;
           img.hidden = false;
-        } catch (e) { console.warn('prévia em foto', e); }
-      }, 350);
+        }
+      } catch (e) { console.warn('prévia em foto', e); }
+      fotoOcupada = false;
+      if (fotoPendente) fotoPrevia();
     };
     const aposDesenhar = () => { requestAnimationFrame(ajustarEscala); $$('#atdEscala img').forEach((i) => { if (!i.complete) i.onload = () => { ajustarEscala(); fotoPrevia(); }; }); fotoPrevia(); };
     const desenharCopia = () => {
