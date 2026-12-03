@@ -42,7 +42,7 @@
       <div class="fl-c1">${CAB.l1}</div>
       <div class="fl-c1">${CAB.l2}</div>
       <div class="fl-c2">${CAB.l3}</div>
-      <div class="fl-c3"><b>E-mail:</b> ${CAB.email} &nbsp;|&nbsp; WhatsApp/Balcão Virtual: ${CAB.whats} &nbsp;|&nbsp; Tel.: ${CAB.tel}</div>
+      <div class="fl-c3"><span class="fl-nq"><b>E-mail:</b> ${CAB.email}</span> &nbsp;|&nbsp; <span class="fl-nq">WhatsApp/Balcão Virtual: ${CAB.whats}</span> &nbsp;|&nbsp; <span class="fl-nq">Tel.: ${CAB.tel}</span></div>
     </div>`;
   const rodape = () => `
     <div class="fl-rod"><div>${ROD.l1}</div><div>&#128205; ${ROD.l2} &nbsp;&nbsp;&nbsp; &#9742; ${ROD.fone}</div></div>`;
@@ -446,6 +446,31 @@
     } catch (_) { return true; }
   }
 
+  // Desenha uma folha (já montada dentro de uma caixa na página) num canvas branco.
+  // 1º jeito: imagem SVG com o próprio HTML (texto idêntico ao da tela);
+  // 2º jeito (se o 1º falhar ou sair escuro): html2canvas.
+  async function desenharFolha(cl, WPX, altura, esc, css) {
+    try {
+      const cl2 = cl.cloneNode(true);
+      for (const img of cl2.querySelectorAll('img')) {
+        try { img.setAttribute('src', await paraDataURL(img.getAttribute('src'))); } catch (_) { img.remove(); }
+      }
+      const xhtml = new XMLSerializer().serializeToString(cl2);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WPX}" height="${altura}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${WPX}px;background:#fff;color:#000"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+      const im = await carregarImagem('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(WPX * esc); cv.height = Math.round(altura * esc);
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+      cx.drawImage(im, 0, 0, cv.width, cv.height);
+      if (folhaClara(cv)) return cv;
+    } catch (e) { console.warn('folha em SVG', e); }
+    const h2c = await carregarHtml2canvas();
+    const cv = await h2c(cl, { scale: esc, backgroundColor: '#ffffff', logging: false, width: WPX, height: altura, windowWidth: WPX });
+    if (!folhaClara(cv)) throw new Error('a folha saiu escura');
+    return cv;
+  }
+
   // Documentos no celular: cada folha vira uma imagem branca antes de imprimir
   // (o modo escuro do navegador/app instalado deixava a folha preta).
   async function folhasEmImagens(area) {
@@ -465,18 +490,10 @@
       for (const f of folhas) {
         const cl = f.cloneNode(true);
         cl.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
-        for (const img of cl.querySelectorAll('img')) {
-          try { img.setAttribute('src', await paraDataURL(img.getAttribute('src'))); } catch (_) { img.remove(); }
-        }
         caixa.innerHTML = `<style>${css}</style>`; caixa.appendChild(cl);
         await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         const altura = Math.max(HPX, Math.ceil(cl.getBoundingClientRect().height));
-        // 1º jeito: html2canvas desenha a folha a partir das cores do próprio código (o modo escuro
-        // do celular não interfere). 2º jeito, se falhar: imagem SVG.
-        const h2c = await carregarHtml2canvas();
-        const cv0 = await h2c(cl, { scale: ESC, backgroundColor: '#ffffff', useCORS: true, logging: false, width: WPX, height: altura, windowWidth: WPX });
-        if (!folhaClara(cv0)) throw new Error('a folha saiu escura');
-        const im = { cv: cv0 };
+        const im = { cv: await desenharFolha(cl, WPX, altura, ESC, css) };
         const nFolhas = Math.ceil(altura / HPX - 0.02);
         for (let k = 0; k < nFolhas; k++) {
           const cv = document.createElement('canvas');
@@ -498,7 +515,7 @@
   // mas não escurece imagens). Devolve um canvas com as folhas uma embaixo da outra.
   async function fotoFolhas(folhas, esc = 1.3, vao = 16) {
     if (!folhas.length) return null;
-    const h2c = await carregarHtml2canvas();
+    const css = cssDasFolhas();
     const caixa = document.createElement('div');
     caixa.style.cssText = 'position:fixed;left:0;top:0;width:210mm;opacity:0;pointer-events:none;';
     document.body.appendChild(caixa);
@@ -511,7 +528,7 @@
         caixa.innerHTML = ''; caixa.appendChild(cl);
         await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         const alt = Math.ceil(cl.getBoundingClientRect().height);
-        partes.push(await h2c(cl, { scale: esc, backgroundColor: '#ffffff', logging: false, width: WPX, height: alt, windowWidth: WPX }));
+        partes.push(await desenharFolha(cl, WPX, alt, esc, css));
       }
       const cv = document.createElement('canvas');
       cv.width = partes[0].width;
