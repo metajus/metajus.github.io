@@ -146,6 +146,17 @@
         }
         return out;
       },
+      // Processos de prioridade (MPU e Saúde), pela classe/assunto da planilha Fluxo e Fila
+      async listarPrioridades() {
+        const out = [];
+        for (let de = 0; ; de += 1000) {
+          const r = ok(await sb.from('fila_processos').select('numero,classe,assunto')
+            .or('classe.ilike.*protetiva*,assunto.ilike.*saúde*,assunto.ilike.*saude*,assunto.ilike.*medicament*,assunto.ilike.*hospitalar*,assunto.ilike.*home*care*')
+            .order('numero').range(de, de + 999));
+          out.push(...r); if (r.length < 1000) break;
+        }
+        return out;
+      },
       async ultimaFila() {
         return ok(await sb.from('filas_snapshots').select('*').order('criado_em', { ascending: false }).limit(1).maybeSingle());
       },
@@ -324,6 +335,7 @@
       },
       async filasDosNumeros(nums) { exigeAprovado(); return copia((st.filaProc || []).filter((x) => nums.includes(x.numero))); },
       async listarFilaProcessos(filas) { exigeAprovado(); return copia((st.filaProc || []).filter((x) => filas.includes(x.fila))).sort((a, b) => String(a.entrada).localeCompare(String(b.entrada))); },
+      async listarPrioridades() { exigeAprovado(); return copia((st.filaProc || []).filter((x) => /protetiva|sa[úu]de|medicament|hospitalar|home\s*care/i.test((x.classe || '') + ' ' + (x.assunto || ''))).map((x) => ({ numero: x.numero, classe: x.classe, assunto: x.assunto }))); },
       async ultimaFila() { exigeAprovado(); return st.filas ? copia(st.filas) : null; },
       async salvarFilas(itens, total, referencia) {
         const u = exigeAdmin();

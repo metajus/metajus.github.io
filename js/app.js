@@ -44,7 +44,11 @@
       meta: () => DB.obterMeta(mesAtual()).then((v) => (S.meta = v)),
       filas: () => DB.ultimaFila().then((v) => (S.filas = v)),
       meta2: () => DB.ultimaMetaCNJ(2).then((v) => { S.meta2 = v; m2Cache = null; }).catch(() => (S.meta2 = null)),
-      tarefas: () => DB.listarListasTarefas().then((v) => (S.tarefas = v)).catch(() => (S.tarefas = null))
+      tarefas: () => DB.listarListasTarefas().then((v) => (S.tarefas = v)).catch(() => (S.tarefas = null)),
+      prioridades: () => (S.prior ? Promise.resolve() : DB.listarPrioridades().then((v) => {
+        S.prior = new Map();
+        for (const x of v) { const t = tipoPrioridade(x.classe, x.assunto); if (t) S.prior.set(x.numero, t); }
+      }).catch(() => (S.prior = new Map())))
     };
     await Promise.all(quais.map((q) => tarefas[q]()));
   }
@@ -68,6 +72,22 @@
 
   // ---------- Meta 2 CNJ (julgar os processos mais antigos) ----------
   const M2_PCT = 0.8; // Justiça Estadual 1º grau 2026: julgar 80% dos distribuídos até 31/12/2022
+  // ---------- Prioridades: MPU (medida protetiva) e Saúde ----------
+  // Vêm da classe/assunto da planilha "Fluxo e Fila" do SAJ. (Réu preso: a planilha não informa — fica para depois.)
+  function tipoPrioridade(classe, assunto) {
+    if (/medidas?\s+protetivas?/i.test(classe || '')) return 'mpu';
+    const a = assunto || '';
+    if (/perigo para a vida/i.test(a)) return null;
+    if (/sa[úu]de|medicament|hospitalar|home\s*care/i.test(a)) return 'saude';
+    return null;
+  }
+  const PRIOR = { mpu: { rot: 'MPU', titulo: 'Medida protetiva de urgência — prioridade' }, saude: { rot: 'Saúde', titulo: 'Processo de saúde — prioridade' } };
+  const prioridadeDe = (numero, classe, assunto) => (classe != null || assunto != null ? tipoPrioridade(classe, assunto) : null) || (S.prior && S.prior.get(numero)) || null;
+  const pesoPrior = (t) => (t ? 1 : 0);
+  const seloPrior = (t) => t ? `<span class="badge pr-${t}" title="${PRIOR[t].titulo}">${t === 'mpu' ? '&#128737;' : '&#10010;'} ${PRIOR[t].rot}</span>` : '';
+  const textoPrior = (t) => t ? '[' + PRIOR[t].rot.toUpperCase() + '] ' : '';
+  const passaPrior = (filtro, t) => !filtro || (filtro === 'todas' ? !!t : t === filtro);
+
   let m2Cache = null;
   function m2Mapa() {
     if (!m2Cache) m2Cache = new Map(((S.meta2 && S.meta2.pendentes) || []).map((x) => [x.numero, x]));
@@ -234,7 +254,7 @@
   async function telaParados() {
     UI.topo('Processos Parados', 'Finais ' + UI.listaSeq(S.perfil.sequenciais), true);
     UI.render('<div class="carregando">Carregando processos…</div>');
-    await carregar('processos', 'cumpridos', 'usuarios', 'meta2');
+    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades');
 
     const q = consultaHash();
     if (q.get('m2') === '1') { estadoParados.soMeta2 = true; estadoParados.faixa = null; }
@@ -276,6 +296,8 @@
             <label class="check"><input type="checkbox" id="pOcultar"${estadoParados.ocultarCumpridos ? ' checked' : ''}> ocultar cumpridos</label>
             ${S.meta2 ? `<label class="check m2-check"><input type="checkbox" id="pMeta2"${estadoParados.soMeta2 ? ' checked' : ''}> só <b>Meta 2</b></label>` : ''}
           </div>
+          ${S.prior && S.prior.size ? `<div class="pr-filtro" id="pPrior">${[['', 'Todos'], ['todas', 'Só prioridades'], ['mpu', '&#128737; MPU'], ['saude', '&#10010; Saúde']].map(([v, t]) =>
+            `<button type="button" class="chip${(estadoParados.prior || '') === v ? ' on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>` : ''}
         </div>
         <div id="pResumo" class="resumo-lista"></div>
         <div id="pLista" class="lista"></div>
@@ -297,6 +319,11 @@
     $('#pBusca').addEventListener('input', (e) => { estadoParados.busca = e.target.value; atualizar(); });
     $('#pOcultar').addEventListener('change', (e) => { estadoParados.ocultarCumpridos = e.target.checked; atualizar(); });
     if ($('#pMeta2')) $('#pMeta2').addEventListener('change', (e) => { estadoParados.soMeta2 = e.target.checked; atualizar(); });
+    if ($('#pPrior')) $('#pPrior').addEventListener('click', (e) => {
+      const b = e.target.closest('.chip'); if (!b) return;
+      estadoParados.prior = b.dataset.v; estadoParados.limite = 200;
+      $$('#pPrior .chip').forEach((x) => x.classList.toggle('on', x === b)); atualizar();
+    });
     $('#pLista').addEventListener('click', acaoProcesso);
     atualizar();
   }
@@ -306,7 +333,7 @@
     const seqs = new Set(st.seqs);
     const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
     const m2 = m2Mapa();
-    const base0 = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)));
+    const base0 = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
     // Fila: opções com contagem (dentro do local e finais escolhidos)
     const contFila = {};
     for (const p of base0) if (p.fila) contFila[p.fila] = (contFila[p.fila] || 0) + 1;
@@ -329,14 +356,14 @@
       (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa)) &&
       (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
       (!st.ocultarCumpridos || !cumpridos.has(p.numero)));
-    lista.sort((a, b) => (m2.has(b.numero) - m2.has(a.numero)) || b.faixa - a.faixa || a.numero.localeCompare(b.numero));
+    lista.sort((a, b) => (pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero))) || (m2.has(b.numero) - m2.has(a.numero)) || b.faixa - a.faixa || a.numero.localeCompare(b.numero));
 
     const feitos = lista.filter((p) => cumpridos.has(p.numero)).length;
     IMPRESSOES.parados = () => ({
       titulo: 'Processos parados' + (st.fila ? ' — ' + st.fila : ''),
-      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''}${st.soMeta2 ? ' · só Meta 2' : ''}`,
+      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''}${st.soMeta2 ? ' · só Meta 2' : ''}${st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : ''}`,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
-      linhas: lista.map((p) => { const c = cumpridos.get(p.numero); return [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.fila || '', p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')]; })
+      linhas: lista.map((p) => { const c = cumpridos.get(p.numero); return [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.fila || '', p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')]; })
     });
     $('#pResumo').innerHTML = botaoImprimir('parados') + ' ' + `${lista.length} processo(s) · ${feitos} cumprido(s)` +
       (lista.length ? ` <span class="barra fina"><span style="width:${Math.round(feitos / lista.length * 100)}%"></span></span>` : '');
@@ -356,6 +383,7 @@
       <div class="proc${c ? ' feito' : ''}" data-n="${esc(p.numero)}">
         <div class="proc-num">${esc(p.numero)}</div>
         <div class="proc-meta">
+          ${seloPrior(prioridadeDe(p.numero))}
           <span class="badge ${classeFaixa(p.faixa)}">${esc(p.faixa_texto || rotuloFaixa(p.faixa))}</span>
           ${m2Mapa().has(p.numero) ? `<span class="badge m2" title="Meta 2 CNJ: processo antigo pendente de julgamento">Meta 2 · ${m2Mapa().get(p.numero).ano}</span>` : ''}
           <span>Seq. ${p.sequencial == null ? 'sem' : p.sequencial}</span>
@@ -642,7 +670,7 @@
   async function telaMeta2() {
     UI.topo('Meta 2 · CNJ', 'Julgar os processos mais antigos', true);
     UI.render(`<section>${'<div class="cartao esqueleto"></div>'.repeat(3)}</section>`);
-    await carregar('processos', 'cumpridos', 'usuarios', 'meta2');
+    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades');
     if (!S.meta2) {
       UI.render(`<section><div class="vazio">${ic('alvo')}<p>Os dados da Meta 2 ainda não foram importados.</p>
         ${ehAdmin() ? '<a class="btn primario" href="#/admin">Importar "Perguntas Únicas" e "Perguntas Mensais"</a>' : '<p class="dica">O administrador precisa importar as planilhas do painel "(PG) Metas CNJ" do SAJ Insights.</p>'}</div></section>`);
@@ -1277,8 +1305,8 @@
         if (!rows.length) throw new Error('A lista de processos das filas ainda não foi importada (Administração › Fluxo e Fila).');
         return rows.map((r) => {
           const p = acervo.get(r.numero), seq = p && p.sequencial != null ? p.sequencial : null;
-          return { numero: r.numero, seq, fila: r.fila, linha: [r.numero, seq != null ? seq : '—', r.faixa || '', dataBR(r.entrada), [r.classe, r.assunto].filter(Boolean).join(' · ') + (m2.has(r.numero) ? ' (Meta 2)' : '')] };
-        });
+          return { numero: r.numero, seq, fila: r.fila, pr: pesoPrior(prioridadeDe(r.numero, r.classe, r.assunto)), linha: [r.numero, seq != null ? seq : '—', r.faixa || '', dataBR(r.entrada), textoPrior(prioridadeDe(r.numero, r.classe, r.assunto)) + [r.classe, r.assunto].filter(Boolean).join(' · ') + (m2.has(r.numero) ? ' (Meta 2)' : '')] };
+        }).sort((a, b) => b.pr - a.pr);
       }
     });
   }
@@ -1293,7 +1321,7 @@
     const base = S.processos.filter((p) => p.local === st.local &&
       (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa)) &&
       (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
-      (!st.soMeta2 || m2.has(p.numero)));
+      (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
     const cont = new Map();
     base.forEach((p) => cont.set(p.fila || '', (cont.get(p.fila || '') || 0) + 1));
     const filas = [...cont.entries()].sort((a, b) => b[1] - a[1]).map(([nome, qtd]) => ({ nome, qtd }));
@@ -1303,15 +1331,15 @@
     };
     const faixaTxt = st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ' · todas as faixas';
     abrirPainelImpressao({
-      titulo: 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.soMeta2 ? ' · só Meta 2' : '') + ' · mais parados primeiro',
+      titulo: 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.soMeta2 ? ' · só Meta 2' : '') + (st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : '') + ' · prioridades e mais parados primeiro',
       filas, filasIniciais: st.fila ? [st.fila] : null, seqsIniciais: st.seqs,
       pendentes: true,
       contar: (sel, seqs, pend) => filtrar(sel, seqs, pend).length,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
       carregar: async (sel, op) => filtrar(sel, null, op && op.pendentes)
-        .sort((a, b) => b.faixa - a.faixa || a.numero.localeCompare(b.numero))
+        .sort((a, b) => (pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero))) || b.faixa - a.faixa || a.numero.localeCompare(b.numero))
         .map((p) => { const c = cumpridos.get(p.numero); return { numero: p.numero, seq: p.sequencial, fila: p.fila,
-          linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
+          linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
     });
   }
 
@@ -1722,7 +1750,7 @@
   async function telaFilas() {
     UI.topo('Filas de Cumprimento', 'Fluxo e Fila do SAJ', true);
     UI.render('<div class="carregando">Carregando filas…</div>');
-    await carregar('filas', 'processos');
+    await carregar('filas', 'processos', 'prioridades');
     const snap = S.filas;
     if (!snap) {
       UI.render(`<section><div class="vazio">${ic('lista')}<p>As filas ainda não foram importadas.</p>
@@ -1849,20 +1877,24 @@
         if (/^\d$/.test(st.seq) && sq !== +st.seq) return false;
         if (st.faixa && r.faixa !== st.faixa) return false;
         if (t && !((dig && r.numero.replace(/\D/g, '').includes(dig)) || (r.classe + ' ' + r.assunto).toLowerCase().includes(t))) return false;
+        if (!passaPrior(st.prior, prioridadeDe(r.numero, r.classe, r.assunto))) return false;
         return true;
       });
+      // prioridades (MPU/Saúde) no topo; dentro de cada grupo, mais antigos na fila primeiro
+      lista.sort((a, b) => pesoPrior(prioridadeDe(b.numero, b.classe, b.assunto)) - pesoPrior(prioridadeDe(a.numero, a.classe, a.assunto)));
       IMPRESSOES.fila = () => ({
         titulo: fila.replace(/^\d+\s*-\s*/, ''),
-        sub: `Fila do SAJ · ${st.seq === 'todos' ? 'todos os sequenciais' : st.seq === 'meus' ? 'meus finais' : st.seq === 'sem' ? 'sem sequencial' : 'final ' + st.seq}${st.faixa ? ' · ' + st.faixa : ''} · mais antigos primeiro`,
+        sub: `Fila do SAJ · ${st.seq === 'todos' ? 'todos os sequenciais' : st.seq === 'meus' ? 'meus finais' : st.seq === 'sem' ? 'sem sequencial' : 'final ' + st.seq}${st.faixa ? ' · ' + st.faixa : ''}${st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : ''} · prioridades e mais antigos primeiro`,
         colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Tempo na fila' }, { rot: 'Na fila desde' }, { rot: 'Classe · assunto' }],
-        linhas: lista.map((r) => { const sq = seqDe(r.numero); return [r.numero, sq != null ? sq : '—', r.faixa || '', dataBR(r.entrada), [r.classe, r.assunto].filter(Boolean).join(' · ') + (m2.has(r.numero) ? ' (Meta 2)' : '')]; })
+        linhas: lista.map((r) => { const sq = seqDe(r.numero); return [r.numero, sq != null ? sq : '—', r.faixa || '', dataBR(r.entrada), textoPrior(prioridadeDe(r.numero, r.classe, r.assunto)) + [r.classe, r.assunto].filter(Boolean).join(' · ') + (m2.has(r.numero) ? ' (Meta 2)' : '')]; })
       });
-      $('#fpResumo').innerHTML = `${botaoImprimir('fila')} ${lista.length} de ${rows.length} processo(s) · mais antigos na fila primeiro`;
+      $('#fpResumo').innerHTML = `${botaoImprimir('fila')} ${lista.length} de ${rows.length} processo(s) · MPU/Saúde no topo, depois os mais antigos na fila`;
       $('#fpLista').innerHTML = lista.slice(0, st.limite).map((r) => {
         const sq = seqDe(r.numero), p = acervo.get(r.numero);
         return `<div class="proc" data-n="${esc(r.numero)}">
           <div class="proc-num">${esc(r.numero)}</div>
           <div class="proc-meta">
+            ${seloPrior(prioridadeDe(r.numero, r.classe, r.assunto))}
             <span class="badge" style="background:${COR_FAIXA[r.faixa] || '#556'};color:#0b1020">${esc(r.faixa || '—')}</span>
             <span>na fila desde ${dataBR(r.entrada)}</span>
             <span>Seq. ${sq != null ? sq : '—'}</span>
@@ -1886,6 +1918,9 @@
         <select id="fpFaixa" aria-label="Tempo na fila"><option value="">Todo o tempo</option>${faixas.map((f) => `<option>${esc(f)}</option>`).join('')}</select>
         <input type="search" id="fpBusca" placeholder="Buscar número ou classe…">
       </div>
+      ${(() => { const n = { mpu: 0, saude: 0 }; rows.forEach((r) => { const t = prioridadeDe(r.numero, r.classe, r.assunto); if (t) n[t]++; });
+        return n.mpu + n.saude ? `<div class="pr-filtro" id="fpPrior">${[['', 'Todos'], ['todas', `Só prioridades (${n.mpu + n.saude})`], ['mpu', `&#128737; MPU (${n.mpu})`], ['saude', `&#10010; Saúde (${n.saude})`]].map(([v, t]) =>
+          `<button type="button" class="chip${(estadoFilas.prior || '') === v ? ' on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>` : ''; })()}
       <p class="dica">O sequencial vem do relatório de "sem movimentação"; processos que não estão nele aparecem como "Seq. —".</p>
       <div id="fpResumo" class="resumo-lista"></div>
       <div id="fpLista" class="lista"></div>`;
@@ -1893,6 +1928,11 @@
     $('#fpSeq').addEventListener('change', (e) => { estadoFilas.seq = e.target.value; estadoFilas.limite = 50; desenhar(); });
     $('#fpFaixa').addEventListener('change', (e) => { estadoFilas.faixa = e.target.value; estadoFilas.limite = 50; desenhar(); });
     $('#fpBusca').addEventListener('input', (e) => { estadoFilas.busca = e.target.value; desenhar(); });
+    if ($('#fpPrior')) $('#fpPrior').addEventListener('click', (e) => {
+      const b = e.target.closest('.chip'); if (!b) return;
+      estadoFilas.prior = b.dataset.v; estadoFilas.limite = 50;
+      $$('#fpPrior .chip').forEach((x) => x.classList.toggle('on', x === b)); desenhar();
+    });
     alvo.addEventListener('click', (e) => {
       if (e.target.closest('[data-acao="maisFila"]')) { estadoFilas.limite += 100; desenhar(); return; }
       if (e.target.closest('[data-acao="copiar"]')) acaoProcesso(e);
@@ -2117,7 +2157,7 @@
     $('.btn.primario', alvo).addEventListener('click', (ev) => UI.ocupado(ev.currentTarget, async () => {
       const bt = ev.currentTarget;
       await DB.salvarFilasProcessos(r.itens, r.agregado, r.total, r.referencia, (k, n) => { bt.lastChild.textContent = ` Gravando ${k}/${n}…`; });
-      estadoFilas.cache = {};
+      estadoFilas.cache = {}; S.prior = null;
       UI.toast('Filas e processos atualizados.', 'ok'); depois();
     }));
   }
@@ -2175,7 +2215,7 @@
   async function telaGabinete() {
     UI.topo('Gabinete e Comandos', 'Conclusos e determinações', true);
     UI.render('<div class="carregando">Carregando…</div>');
-    await carregar('processos', 'cumpridos', 'comandos', 'usuarios', 'meta2');
+    await carregar('processos', 'cumpridos', 'comandos', 'usuarios', 'meta2', 'prioridades');
     const aprovados = S.usuarios.filter((u) => u.status === 'aprovado');
     const n = consultaHash().get('n') || '';
 
@@ -2220,7 +2260,7 @@
 
     $('#gFaixas').addEventListener('click', (e) => {
       const b = e.target.closest('.faixa'); if (!b) return;
-      estadoGab.faixa = b.dataset.f === '' ? null : b.dataset.f === 'm2' ? 'm2' : parseInt(b.dataset.f, 10); desenharConclusos();
+      estadoGab.faixa = b.dataset.f === '' ? null : (b.dataset.f === 'm2' || b.dataset.f === 'pr') ? b.dataset.f : parseInt(b.dataset.f, 10); desenharConclusos();
     });
     $('#gLista').addEventListener('click', acaoProcesso);
     $('#gAbas').addEventListener('click', (e) => {
@@ -2255,11 +2295,15 @@
     for (const p of base) cont[p.faixa] = (cont[p.faixa] || 0) + 1;
     const faixas = [...new Set([...cfg.FAIXAS, ...base.map((p) => p.faixa)])].sort((a, b) => b - a);
     const m2 = m2Mapa(), baseM2 = base.filter((p) => m2.has(p.numero));
-    $('#gFaixas').innerHTML = (S.meta2 ? `<button class="faixa m2${estadoGab.faixa === 'm2' ? ' on' : ''}" data-f="m2"><b>${baseM2.length}</b><small>Meta 2</small></button>` : '') + faixas.map((f) =>
+    const basePr = base.filter((p) => prioridadeDe(p.numero));
+    $('#gFaixas').innerHTML = (basePr.length ? `<button class="faixa pr${estadoGab.faixa === 'pr' ? ' on' : ''}" data-f="pr"><b>${basePr.length}</b><small>MPU · Saúde</small></button>` : '') +
+      (S.meta2 ? `<button class="faixa m2${estadoGab.faixa === 'm2' ? ' on' : ''}" data-f="m2"><b>${baseM2.length}</b><small>Meta 2</small></button>` : '') + faixas.map((f) =>
       `<button class="faixa ${classeFaixa(f)}${estadoGab.faixa === f ? ' on' : ''}" data-f="${f}"><b>${cont[f] || 0}</b><small>${rotuloFaixa(f)}</small></button>`).join('');
     if (estadoGab.faixa == null) { $('#gLista').innerHTML = `<p class="dica">Toque numa faixa para ver os processos conclusos há mais tempo.${S.meta2 ? ' <b>Meta 2</b> = processos antigos que contam para a meta do CNJ — priorize a sentença.' : ''}</p>`; return; }
     const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
-    const lista = estadoGab.faixa === 'm2' ? baseM2.sort((a, b) => m2.get(a.numero).ano - m2.get(b.numero).ano) : base.filter((p) => p.faixa === estadoGab.faixa);
+    const lista = estadoGab.faixa === 'm2' ? baseM2.sort((a, b) => m2.get(a.numero).ano - m2.get(b.numero).ano)
+      : estadoGab.faixa === 'pr' ? basePr.sort((a, b) => (prioridadeDe(a.numero) === 'mpu' ? 0 : 1) - (prioridadeDe(b.numero) === 'mpu' ? 0 : 1) || b.faixa - a.faixa)
+      : base.filter((p) => p.faixa === estadoGab.faixa).sort((a, b) => pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero)));
     $('#gLista').innerHTML = lista.length ? lista.slice(0, 300).map((p) => itemProcesso(p, cumpridos.get(p.numero), true)).join('')
       : '<div class="vazio">Nenhum processo nesta faixa.</div>';
   }
