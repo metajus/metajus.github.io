@@ -166,7 +166,15 @@
     document.title = titulo;
     document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
     document.body.classList.add('imprimindo', tipo === 'lista' ? 'imprimindo-lista' : 'imprimindo-doc');
+    // Para imprimir, a página vira "clara" (senão o fundo da folha sai preto); depois volta ao escuro.
+    const metaCor = document.getElementById('metaCor');
+    if (metaCor) metaCor.setAttribute('content', 'light');
+    document.documentElement.classList.add('imprimindo-claro');
+    document.documentElement.style.colorScheme = 'light';
     const fim = () => {
+      if (metaCor) metaCor.setAttribute('content', 'dark');
+      document.documentElement.classList.remove('imprimindo-claro');
+      document.documentElement.style.colorScheme = '';
       document.body.classList.remove('imprimindo', 'imprimindo-lista', 'imprimindo-doc');
       document.title = tituloAntes;
       window.removeEventListener('afterprint', fim);
