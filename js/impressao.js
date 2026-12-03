@@ -144,6 +144,7 @@
     // No celular as listas viram um PDF pronto: não dependem do navegador
     // (modo escuro do Samsung Internet, Chrome etc. deixavam a folha preta).
     if (tipo === 'lista' && ehCelular()) { return pdfLista(area, titulo).catch((e) => { console.error(e); aviso('Não consegui gerar o PDF: ' + (e.message || e)); }); }
+    if (tipo !== 'lista' && ehCelular() && area.querySelector('.folha')) { return pdfDocs(area, titulo).catch((e) => { console.error(e); aviso('Não consegui gerar o PDF: ' + (e.message || e)); }); }
     let pag = document.getElementById('estiloPagina');
     if (!pag) { pag = document.createElement('style'); pag.id = 'estiloPagina'; document.head.appendChild(pag); }
     pag.textContent = tipo === 'lista' ? '@page { size: A4; margin: 12mm 11mm 14mm; }' : '@page { size: A4; margin: 0; }';
@@ -197,10 +198,7 @@
   }
 
   async function pdfLista(area, titulo) {
-    const espera = document.createElement('div');
-    espera.className = 'pdf-espera';
-    espera.innerHTML = '<div class="pdf-caixa"><b>Preparando o PDF…</b></div>';
-    document.body.appendChild(espera);
+    const espera = telaEspera();
     try {
       const { PDFDocument, StandardFonts, rgb } = await carregarPdfLib();
       const doc = await PDFDocument.create();
@@ -316,22 +314,108 @@
         p.drawText(t, { x: W - MR - fN.widthOfTextAtSize(t, 8), y: 20, font: fN, size: 8, color: CINZA });
       });
 
-      const bytes = await doc.save();
-      const nome = (titulo || 'MetaJus').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) + '.pdf';
-      const arquivo = new File([bytes], nome, { type: 'application/pdf' });
-      const url = URL.createObjectURL(arquivo);
-      espera.innerHTML = `<div class="pdf-caixa">
-          <b>PDF pronto</b><small>${paginas.length} folha(s) · ${nome}</small>
-          <a class="btn primario" href="${url}" target="_blank" rel="noopener" data-a="abrir">Abrir PDF para imprimir</a>
-          <a class="btn" href="${url}" download="${nome}" data-a="baixar">Salvar no celular</a>
-          <button type="button" class="btn mini" data-a="fechar">Fechar</button>
-        </div>`;
-      espera.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-a]');
-        if (e.target === espera || (b && b.dataset.a === 'fechar')) { espera.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); return; }
-      });
+      await prontoPdf(espera, doc, titulo, paginas.length);
     } catch (e) { espera.remove(); throw e; }
   }
 
-  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, dataExtenso, hojeISO, CAB, ROD };
+  // Mostra a janela "PDF pronto" com os botões
+  async function prontoPdf(espera, doc, titulo, nPag) {
+    const bytes = await doc.save();
+    const nome = (titulo || 'MetaJus').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) + '.pdf';
+    const arquivo = new File([bytes], nome, { type: 'application/pdf' });
+    const url = URL.createObjectURL(arquivo);
+    espera.innerHTML = `<div class="pdf-caixa">
+        <b>PDF pronto</b><small>${nPag} folha(s) · ${nome}</small>
+        <a class="btn primario" href="${url}" target="_blank" rel="noopener" data-a="abrir">Abrir PDF para imprimir</a>
+        <a class="btn" href="${url}" download="${nome}" data-a="baixar">Salvar no celular</a>
+        <button type="button" class="btn mini" data-a="fechar">Fechar</button>
+      </div>`;
+    espera.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a]');
+      if (e.target === espera || (b && b.dataset.a === 'fechar')) { espera.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+    });
+  }
+  function telaEspera() {
+    const espera = document.createElement('div');
+    espera.className = 'pdf-espera';
+    espera.innerHTML = '<div class="pdf-caixa"><b>Preparando o PDF…</b></div>';
+    document.body.appendChild(espera);
+    return espera;
+  }
+
+  // ------------------- Documentos (folha timbrada) em PDF (celular) -------------------
+  // Cada folha é desenhada numa imagem (fora da tela, sempre branca) e posta numa página A4.
+  function cssDasFolhas() {
+    let css = '';
+    for (const sh of document.styleSheets) {
+      let regras; try { regras = sh.cssRules; } catch (_) { continue; }
+      for (const r of regras) {
+        if (r.type !== 1) continue; // só regras simples (fora de @media)
+        const sel = r.selectorText || '';
+        if (/folha-lista|contenteditable|atd-|#atd/.test(sel)) continue;
+        if (/\.(folha|fl-)/.test(sel)) css += r.cssText + '\n';
+      }
+    }
+    return css + '.folha mark.falta{background:none;color:#000;font-weight:700;padding:0}.folha{margin:0;box-shadow:none;border-radius:0}';
+  }
+  const cacheImg = new Map();
+  async function paraDataURL(src) {
+    if (!src || src.startsWith('data:')) return src;
+    if (cacheImg.has(src)) return cacheImg.get(src);
+    const blob = await fetch(src).then((r) => r.blob());
+    const d = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.readAsDataURL(blob); });
+    cacheImg.set(src, d);
+    return d;
+  }
+  function carregarImagem(url) {
+    return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('não consegui desenhar a folha')); i.src = url; });
+  }
+
+  async function pdfDocs(area, titulo) {
+    const espera = telaEspera();
+    const caixa = document.createElement('div');
+    caixa.style.cssText = 'position:fixed;left:-30000px;top:0;width:210mm;background:#fff;color:#000;color-scheme:light only;';
+    document.body.appendChild(caixa);
+    try {
+      const { PDFDocument } = await carregarPdfLib();
+      const doc = await PDFDocument.create();
+      doc.setTitle(titulo); doc.setCreator('MetaJus');
+      const css = cssDasFolhas();
+      const folhas = [...area.querySelectorAll('.folha')];
+      if (!folhas.length) throw new Error('nada para imprimir');
+      const PX_MM = 96 / 25.4, WPX = Math.round(210 * PX_MM), HPX = Math.round(297 * PX_MM);
+      const ESC = 2.4; // ~230 dpi
+      let nPag = 0;
+      for (const f of folhas) {
+        const cl = f.cloneNode(true);
+        cl.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+        for (const img of cl.querySelectorAll('img')) {
+          try { img.setAttribute('src', await paraDataURL(img.getAttribute('src'))); } catch (_) { img.remove(); }
+        }
+        // mede a altura real (pode passar de 1 página)
+        caixa.innerHTML = `<style>${css}</style>`; caixa.appendChild(cl);
+        await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
+        const altura = Math.max(HPX, Math.ceil(cl.getBoundingClientRect().height));
+        const xhtml = new XMLSerializer().serializeToString(cl);
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WPX}" height="${altura}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${WPX}px;background:#fff;color:#000"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+        const im = await carregarImagem('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+        const nFolhas = Math.ceil(altura / HPX - 0.02);
+        for (let k = 0; k < nFolhas; k++) {
+          const cv = document.createElement('canvas');
+          cv.width = Math.round(WPX * ESC); cv.height = Math.round(HPX * ESC);
+          const cx = cv.getContext('2d');
+          cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+          cx.drawImage(im, 0, k * HPX, WPX, HPX, 0, 0, cv.width, cv.height);
+          const jpg = await doc.embedJpg(await fetch(cv.toDataURL('image/jpeg', 0.9)).then((r) => r.arrayBuffer()));
+          const pg = doc.addPage([595.28, 841.89]);
+          pg.drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 });
+          nPag++;
+        }
+      }
+      caixa.remove();
+      await prontoPdf(espera, doc, titulo, nPag);
+    } catch (e) { caixa.remove(); espera.remove(); throw e; }
+  }
+
+  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, pdfDocs, ehCelular, dataExtenso, hojeISO, CAB, ROD };
 })();
