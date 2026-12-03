@@ -397,7 +397,7 @@
 
   // ------------------- Documentos (folha timbrada) em PDF (celular) -------------------
   // Cada folha é desenhada numa imagem (fora da tela, sempre branca) e posta numa página A4.
-  function cssDasFolhas() {
+  function cssDasFolhas(destacar = false) {
     let css = '';
     for (const sh of document.styleSheets) {
       let regras; try { regras = sh.cssRules; } catch (_) { continue; }
@@ -408,7 +408,8 @@
         if (/\.(folha|fl-)/.test(sel)) css += r.cssText + '\n';
       }
     }
-    return css + '.folha mark.falta{background:none;color:#000;font-weight:700;padding:0}.folha{margin:0;box-shadow:none;border-radius:0}';
+    // na impressão os campos que faltam saem sem o fundo amarelo; na prévia continuam destacados
+    return css + (destacar ? '' : '.folha mark.falta{background:none;color:#000;font-weight:700;padding:0}') + '.folha{margin:0;box-shadow:none;border-radius:0}';
   }
   const cacheImg = new Map();
   async function paraDataURL(src) {
@@ -449,7 +450,7 @@
   // Desenha uma folha (já montada dentro de uma caixa na página) num canvas branco.
   // 1º jeito: imagem SVG com o próprio HTML (texto idêntico ao da tela);
   // 2º jeito (se o 1º falhar ou sair escuro): html2canvas.
-  async function desenharFolha(cl, WPX, altura, esc, css) {
+  async function desenharFolha(cl, WPX, altura, esc, css, destacar = false) {
     try {
       const cl2 = cl.cloneNode(true);
       for (const img of cl2.querySelectorAll('img')) {
@@ -466,6 +467,9 @@
       if (folhaClara(cv)) return cv;
     } catch (e) { console.warn('folha em SVG', e); }
     const h2c = await carregarHtml2canvas();
+    // O html2canvas pinta o fundo de um destaque que quebra de linha como um retângulo inteiro por
+    // cima do texto (sumiam palavras). Aqui os campos que faltam ficam só com a letra colorida.
+    cl.querySelectorAll('mark').forEach((m) => { m.style.background = 'none'; m.style.padding = '0'; m.style.color = destacar ? '#a15c00' : '#000'; });
     const cv = await h2c(cl, { scale: esc, backgroundColor: '#ffffff', logging: false, width: WPX, height: altura, windowWidth: WPX });
     if (!folhaClara(cv)) throw new Error('a folha saiu escura');
     return cv;
@@ -515,7 +519,7 @@
   // mas não escurece imagens). Devolve um canvas com as folhas uma embaixo da outra.
   async function fotoFolhas(folhas, esc = 1.3, vao = 16) {
     if (!folhas.length) return null;
-    const css = cssDasFolhas();
+    const css = cssDasFolhas(true);
     const caixa = document.createElement('div');
     caixa.style.cssText = 'position:fixed;left:0;top:0;width:210mm;opacity:0;pointer-events:none;';
     document.body.appendChild(caixa);
@@ -528,7 +532,7 @@
         caixa.innerHTML = ''; caixa.appendChild(cl);
         await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         const alt = Math.ceil(cl.getBoundingClientRect().height);
-        partes.push(await desenharFolha(cl, WPX, alt, esc, css));
+        partes.push(await desenharFolha(cl, WPX, alt, esc, css, true));
       }
       const cv = document.createElement('canvas');
       cv.width = partes[0].width;
