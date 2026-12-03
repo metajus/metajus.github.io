@@ -1,7 +1,7 @@
 /* =========================================================
    MetaJus — tema preto + azul-marinho (cores do Fórum)
    ========================================================= */
-:root {
+:root { color-scheme: dark;
   --preto: #06080d;
   --fundo: #080c14;
   --marinho: #0f1d3a;
@@ -814,3 +814,7 @@ body.com-camera { overflow: hidden; }
 .faixa.pr { background: linear-gradient(180deg, rgba(168, 85, 247, .22), rgba(0,0,0,.25)); }
 .faixa.pr.on { background: #8b3fd6; color: #fff; }
 .faixa.pr.on b { color: #fff; }
+
+/* O app tem tema escuro próprio: avisa o navegador (Samsung Internet/Chrome) para não escurecer por cima */
+@media (prefers-color-scheme: dark) { :root { color-scheme: dark; } }
+@media print { html.imprimindo-claro, html.imprimindo-claro body { color-scheme: light !important; background: #fff !important; } }
