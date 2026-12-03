@@ -527,6 +527,7 @@ svg.graf path[data-tip]:hover, svg.graf circle[data-tip]:hover { filter: brightn
 .fp-filtros input { grid-column: 1 / -1; }
 .fp-filtros select, .fp-filtros input { margin: 0; }
 .fila-procs .proc { margin-top: 8px; }
+.fila-detalhe > .fila-procs { display: block; }
 .cartao.aud { border-color: rgba(229, 96, 62, .45); }
 .aud-pauta { margin-top: 12px; border-top: 1px dashed var(--borda); padding-top: 12px; }
 .badge.ok { background: rgba(12, 163, 12, .2); color: #7be07b; }
@@ -804,3 +805,14 @@ body.com-camera { overflow: hidden; }
 .pdf-caixa b { font-size: 17px; }
 .pdf-caixa small { color: var(--suave); word-break: break-all; }
 .pdf-caixa .btn { justify-content: center; text-decoration: none; }
+
+/* ---------- Prioridades: MPU e Saúde ---------- */
+.badge.pr-mpu { background: rgba(168, 85, 247, .2); color: #e2c6ff; border: 1px solid rgba(168, 85, 247, .65); font-weight: 800; }
+.badge.pr-saude { background: rgba(34, 197, 94, .18); color: #a7f3c0; border: 1px solid rgba(34, 197, 94, .6); font-weight: 800; }
+.pr-filtro { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pr-filtro .chip { min-width: 0; padding: 6px 12px; }
+.faixa.pr { border-color: rgba(168, 85, 247, .7); }
+.faixa.pr b { color: #e2c6ff; }
+.faixa.pr { background: linear-gradient(180deg, rgba(168, 85, 247, .22), rgba(0,0,0,.25)); }
+.faixa.pr.on { background: #8b3fd6; color: #fff; }
+.faixa.pr.on b { color: #fff; }
