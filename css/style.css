@@ -864,3 +864,10 @@ body.com-camera { overflow: hidden; }
 .tabela-ponto td small { color: var(--suave); }
 .tabela-ponto .falta { color: #ff8a8a; }
 .ponto-terminal .cartao h3, .ponto-ok h3 { text-align: center; }
+
+/* Nova senha definida pelo administrador */
+.u-senha { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--cartao-2); border: 1px solid var(--borda); }
+.u-senha .dica { margin: 0 0 8px; }
+.u-senha .u-nova { flex: 1; min-width: 140px; margin: 0; }
+.u-senha-ok { margin: 0 0 6px; }
+.u-senha-ok code { font-size: 1.15em; padding: 2px 8px; border-radius: 6px; background: var(--marinho-2); user-select: all; }
