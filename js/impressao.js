@@ -147,6 +147,14 @@
     // No celular, a lista é desenhada como imagem de folha branca antes de imprimir:
     // assim o modo escuro do navegador (Samsung Internet etc.) não deixa a tabela preta.
     // Para o servidor nada muda: toca em Imprimir e abre a impressão do celular.
+    // Documentos no celular: a folha é desenhada como imagem branca (html2canvas) antes de imprimir,
+    // igual às listas — assim o modo escuro do celular não deixa a folha preta.
+    // Se não der para desenhar, imprime do jeito de sempre.
+    if (tipo === 'doc' && ehCelular() && area.querySelector('.folha') && !opcoes.direto) {
+      return folhasEmImagens(area)
+        .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
+        .catch((e) => { console.error(e); imprimir(html, Object.assign({}, opcoes, { direto: true })); });
+    }
     if (tipo === 'lista' && ehCelular()) {
       return listaEmImagens(area, titulo)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
@@ -421,7 +429,7 @@
     if (!libH2c) libH2c = new Promise((ok, erro) => {
       const sc = document.createElement('script');
       sc.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
-      sc.onload = () => ok(window.html2canvas);
+      sc.onload = () => (window.html2canvas ? ok(window.html2canvas) : (libH2c = null, erro(new Error('html2canvas não carregou'))));
       sc.onerror = () => { libH2c = null; erro(new Error('sem internet')); };
       document.head.appendChild(sc);
     });
@@ -465,25 +473,17 @@
         const altura = Math.max(HPX, Math.ceil(cl.getBoundingClientRect().height));
         // 1º jeito: html2canvas desenha a folha a partir das cores do próprio código (o modo escuro
         // do celular não interfere). 2º jeito, se falhar: imagem SVG.
-        let im = null;
-        try {
-          const h2c = await carregarHtml2canvas();
-          const cv0 = await h2c(cl, { scale: ESC, backgroundColor: '#ffffff', useCORS: true, logging: false, width: WPX, height: altura, windowWidth: WPX });
-          if (folhaClara(cv0)) im = { cv: cv0 };
-        } catch (e) { console.warn('html2canvas', e); }
-        if (!im) {
-          const xhtml = new XMLSerializer().serializeToString(cl);
-          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WPX}" height="${altura}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${WPX}px;background:#fff;color:#000"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
-          im = await carregarImagem('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
-        }
+        const h2c = await carregarHtml2canvas();
+        const cv0 = await h2c(cl, { scale: ESC, backgroundColor: '#ffffff', useCORS: true, logging: false, width: WPX, height: altura, windowWidth: WPX });
+        if (!folhaClara(cv0)) throw new Error('a folha saiu escura');
+        const im = { cv: cv0 };
         const nFolhas = Math.ceil(altura / HPX - 0.02);
         for (let k = 0; k < nFolhas; k++) {
           const cv = document.createElement('canvas');
           cv.width = Math.round(WPX * ESC); cv.height = Math.round(HPX * ESC);
           const cx = cv.getContext('2d');
           cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-          if (im.cv) cx.drawImage(im.cv, 0, Math.round(k * HPX * ESC), cv.width, cv.height, 0, 0, cv.width, cv.height);
-          else cx.drawImage(im, 0, k * HPX, WPX, HPX, 0, 0, cv.width, cv.height);
+          cx.drawImage(im.cv, 0, Math.round(k * HPX * ESC), cv.width, cv.height, 0, 0, cv.width, cv.height);
           if (!folhaClara(cv)) throw new Error('a folha saiu escura');
           const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92));
           if (!blob) throw new Error('não consegui desenhar a folha');
