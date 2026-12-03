@@ -136,7 +136,9 @@
     </div>`;
   }
 
-  function imprimir(html, { titulo = 'MetaJus', tipo = 'doc' } = {}) {
+  function imprimir(html, opcoes = {}) {
+    const titulo = opcoes.titulo || 'MetaJus';
+    let tipo = opcoes.tipo || 'doc';
     let area = document.getElementById('areaImpressao');
     if (!area) { area = document.createElement('div'); area.id = 'areaImpressao'; document.body.appendChild(area); }
     area.querySelectorAll('img.pg-img').forEach((i) => { if (i.src.startsWith('blob:')) URL.revokeObjectURL(i.src); });
@@ -145,6 +147,12 @@
     // No celular, a lista é desenhada como imagem de folha branca antes de imprimir:
     // assim o modo escuro do navegador (Samsung Internet etc.) não deixa a tabela preta.
     // Para o servidor nada muda: toca em Imprimir e abre a impressão do celular.
+    if (tipo === 'doc' && ehCelular() && area.querySelector('.folha') && !opcoes.direto) {
+      // se não der para desenhar como imagem, imprime do jeito antigo
+      return folhasEmImagens(area)
+        .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
+        .catch((e) => { console.error(e); imprimir(html, Object.assign({}, opcoes, { direto: true })); });
+    }
     if (tipo === 'lista' && ehCelular()) {
       return listaEmImagens(area, titulo)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
@@ -412,28 +420,26 @@
     return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('não consegui desenhar a folha')); i.src = url; });
   }
 
-  async function pdfDocs(area, titulo) {
+  // Documentos no celular: cada folha vira uma imagem branca antes de imprimir
+  // (o modo escuro do navegador/app instalado deixava a folha preta).
+  async function folhasEmImagens(area) {
     const espera = telaEspera();
+    const b = espera.querySelector('b'); if (b) b.textContent = 'Preparando a impressão…';
     const caixa = document.createElement('div');
-    caixa.style.cssText = 'position:fixed;left:-30000px;top:0;width:210mm;background:#fff;color:#000;color-scheme:light only;';
+    caixa.style.cssText = 'position:fixed;left:-30000px;top:0;width:210mm;background:#fff;color:#000;';
     document.body.appendChild(caixa);
     try {
-      const { PDFDocument } = await carregarPdfLib();
-      const doc = await PDFDocument.create();
-      doc.setTitle(titulo); doc.setCreator('MetaJus');
       const css = cssDasFolhas();
       const folhas = [...area.querySelectorAll('.folha')];
-      if (!folhas.length) throw new Error('nada para imprimir');
       const PX_MM = 96 / 25.4, WPX = Math.round(210 * PX_MM), HPX = Math.round(297 * PX_MM);
       const ESC = 2.4; // ~230 dpi
-      let nPag = 0;
+      const urls = [];
       for (const f of folhas) {
         const cl = f.cloneNode(true);
         cl.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
         for (const img of cl.querySelectorAll('img')) {
           try { img.setAttribute('src', await paraDataURL(img.getAttribute('src'))); } catch (_) { img.remove(); }
         }
-        // mede a altura real (pode passar de 1 página)
         caixa.innerHTML = `<style>${css}</style>`; caixa.appendChild(cl);
         await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         const altura = Math.max(HPX, Math.ceil(cl.getBoundingClientRect().height));
@@ -447,16 +453,14 @@
           const cx = cv.getContext('2d');
           cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
           cx.drawImage(im, 0, k * HPX, WPX, HPX, 0, 0, cv.width, cv.height);
-          const jpg = await doc.embedJpg(await fetch(cv.toDataURL('image/jpeg', 0.9)).then((r) => r.arrayBuffer()));
-          const pg = doc.addPage([595.28, 841.89]);
-          pg.drawImage(jpg, { x: 0, y: 0, width: 595.28, height: 841.89 });
-          nPag++;
+          const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92));
+          if (!blob) throw new Error('não consegui desenhar a folha');
+          urls.push(URL.createObjectURL(blob));
         }
       }
-      caixa.remove();
-      await prontoPdf(espera, doc, titulo, nPag);
-    } catch (e) { caixa.remove(); espera.remove(); throw e; }
+      return urls.map((u) => `<img class="pg-img" src="${u}" alt="">`).join('');
+    } finally { caixa.remove(); espera.remove(); }
   }
 
-  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, pdfDocs, ehCelular, dataExtenso, hojeISO, CAB, ROD };
+  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, dataExtenso, hojeISO, CAB, ROD };
 })();
