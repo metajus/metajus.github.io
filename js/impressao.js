@@ -494,5 +494,34 @@
     } finally { caixa.remove(); espera.remove(); }
   }
 
-  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, _folhasEmImagens: folhasEmImagens, dataExtenso, hojeISO, CAB, ROD };
+  // Prévia no celular: "foto" branca das folhas (o modo escuro do celular escurece a página,
+  // mas não escurece imagens). Devolve um canvas com as folhas uma embaixo da outra.
+  async function fotoFolhas(folhas, esc = 1.3, vao = 16) {
+    if (!folhas.length) return null;
+    const h2c = await carregarHtml2canvas();
+    const caixa = document.createElement('div');
+    caixa.style.cssText = 'position:fixed;left:0;top:0;width:210mm;opacity:0;pointer-events:none;';
+    document.body.appendChild(caixa);
+    try {
+      const WPX = Math.round(210 * 96 / 25.4);
+      const partes = [];
+      for (const f of folhas) {
+        const cl = f.cloneNode(true);
+        cl.querySelectorAll('[contenteditable]').forEach((e) => e.removeAttribute('contenteditable'));
+        caixa.innerHTML = ''; caixa.appendChild(cl);
+        await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
+        const alt = Math.ceil(cl.getBoundingClientRect().height);
+        partes.push(await h2c(cl, { scale: esc, backgroundColor: '#ffffff', logging: false, width: WPX, height: alt, windowWidth: WPX }));
+      }
+      const cv = document.createElement('canvas');
+      cv.width = partes[0].width;
+      cv.height = partes.reduce((t, p) => t + p.height, 0) + Math.round(vao * esc) * (partes.length - 1);
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#c9ced8'; cx.fillRect(0, 0, cv.width, cv.height);
+      let y = 0; for (const p of partes) { cx.drawImage(p, 0, y); y += p.height + Math.round(vao * esc); }
+      return cv;
+    } finally { caixa.remove(); }
+  }
+
+  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, _folhasEmImagens: folhasEmImagens, fotoFolhas, dataExtenso, hojeISO, CAB, ROD };
 })();

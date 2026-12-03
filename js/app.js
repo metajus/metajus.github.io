@@ -1036,7 +1036,29 @@
       alvo.style.height = (alt * esc1) + 'px';
       alvo.style.width = (folhas[0].offsetWidth * esc1) + 'px';
     };
-    const aposDesenhar = () => { requestAnimationFrame(ajustarEscala); $$('#atdEscala img').forEach((i) => { if (!i.complete) i.onload = ajustarEscala; }); };
+    // No celular, o modo escuro do aparelho escurece a folha da prévia. Por isso, lá a prévia
+    // mostra uma "foto" branca da folha por cima (imagens não são escurecidas). Ao ajustar o texto à mão,
+    // a foto some e aparece a folha de verdade.
+    let tFoto = null, nFoto = 0;
+    const fotoPrevia = () => {
+      if (!Impressao.ehCelular() || !Impressao.fotoFolhas) return;
+      clearTimeout(tFoto);
+      tFoto = setTimeout(async () => {
+        const caixa = $('#atdPrevia'), alvo = $('#atdEscala'); if (!caixa || !alvo) return;
+        let img = $('#atdPreviaFoto');
+        if (modo === 'editando') { if (img) img.hidden = true; return; }
+        const meu = ++nFoto;
+        try {
+          const cv = await Impressao.fotoFolhas($$('.folha', alvo));
+          if (!cv || meu !== nFoto || modo === 'editando' || !$('#atdPrevia')) return;
+          if (!img) { img = document.createElement('img'); img.id = 'atdPreviaFoto'; img.className = 'atd-previa-foto'; img.alt = ''; caixa.appendChild(img); }
+          img.src = cv.toDataURL('image/jpeg', 0.85);
+          img.style.width = alvo.style.width;
+          img.hidden = false;
+        } catch (e) { console.warn('prévia em foto', e); }
+      }, 350);
+    };
+    const aposDesenhar = () => { requestAnimationFrame(ajustarEscala); $$('#atdEscala img').forEach((i) => { if (!i.complete) i.onload = () => { ajustarEscala(); fotoPrevia(); }; }); fotoPrevia(); };
     const desenharCopia = () => {
       $('#atdCopiaF').innerHTML = Impressao.copiaDocumento(copias, { documento: m.titulo.split(' — ')[0], assinante: ass, dataISO: dataDoc });
       $('#atdCopias').innerHTML = copias.length ? `
@@ -1053,7 +1075,7 @@
       aposDesenhar();
     };
     desenharCampos(); desenharFolha();
-    window.addEventListener('resize', ajustarEscala);
+    window.addEventListener('resize', () => { ajustarEscala(); fotoPrevia(); });
 
     const atualizar = (nome, valor, redesenharCampos) => {
       dados[nome] = valor;
@@ -1123,6 +1145,7 @@
         btn.innerHTML = `${ic('check')} Concluir ajustes`;
         $('#atdDicaEdit').innerHTML = 'Toque no texto da folha para corrigir o que quiser. Enquanto estiver ajustando, mudanças no formulário não aparecem na folha.';
         $('#atdForm').style.opacity = '.55';
+        if ($('#atdPreviaFoto')) $('#atdPreviaFoto').hidden = true;
         const p1 = $('#atdDocF .fl-p'); if (p1) p1.focus();
       } else {
         modo = 'ajustado';
@@ -1130,6 +1153,7 @@
         btn.innerHTML = `${ic('editar')} Ajustar texto`;
         $('#atdForm').style.opacity = '';
         $('#atdDicaEdit').innerHTML = 'Ajustes feitos à mão. <button class="btn mini" id="atdRefazer">Desfazer ajustes</button>';
+        fotoPrevia();
         $('#atdRefazer').addEventListener('click', () => { modo = 'auto'; desenharFolha(); $('#atdDicaEdit').textContent = 'A folha voltou a seguir o formulário.'; });
       }
     });
