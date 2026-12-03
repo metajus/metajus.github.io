@@ -820,3 +820,47 @@ body.com-camera { overflow: hidden; }
 .atd-previa { position: relative; }
 .atd-previa-foto { position: absolute; left: 10px; top: 10px; height: auto; display: block; box-shadow: 0 6px 24px rgba(0, 0, 0, .35); pointer-events: none; }
 .atd-previa-foto[hidden] { display: none; }
+
+/* ---------- Ponto (chegada e saída) ---------- */
+.ponto-terminal { max-width: 720px; margin: 0 auto; padding: 16px; }
+.ponto-cab { display: flex; align-items: center; gap: 12px; margin: 8px 0 16px; }
+.ponto-cab > svg { width: 36px; height: 36px; color: var(--azul, #5b8cff); }
+.ponto-cab h2 { margin: 0; font-size: 22px; }
+.ponto-cab small { color: var(--suave); }
+.ponto-relogio { margin-left: auto; text-align: right; }
+.ponto-relogio b { display: block; font-size: 30px; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+.ponto-relogio small { color: var(--suave); text-transform: capitalize; }
+.ponto-nomes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-top: 10px; }
+.ponto-nome { padding: 18px 14px; border-radius: 14px; border: 1px solid var(--borda); background: rgba(255,255,255,.04); color: var(--texto); font-size: 17px; font-weight: 700; cursor: pointer; text-align: left; }
+.ponto-nome:hover, .ponto-nome:focus { border-color: #5b8cff; background: rgba(91,140,255,.12); }
+.ponto-pin { display: flex; justify-content: center; gap: 14px; margin: 14px 0; }
+.ponto-pin span { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--suave); }
+.ponto-pin span.on { background: #5b8cff; border-color: #5b8cff; }
+.ponto-teclado { display: grid; grid-template-columns: repeat(3, 84px); gap: 10px; justify-content: center; }
+.ponto-teclado button { height: 64px; border-radius: 14px; border: 1px solid var(--borda); background: rgba(255,255,255,.05); color: var(--texto); font-size: 24px; font-weight: 700; cursor: pointer; }
+.ponto-teclado button[data-n="voltar"] { font-size: 14px; }
+.ponto-erro { color: #ff8a8a; font-weight: 700; min-height: 1.2em; }
+.ponto-tipos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+.ponto-tipo { padding: 26px 10px; border-radius: 16px; border: 2px solid var(--borda); background: rgba(255,255,255,.04); color: var(--texto); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ponto-tipo b { font-size: 24px; }
+.ponto-tipo small { color: var(--suave); }
+.ponto-tipo.entrada.sugerido { border-color: #22c55e; background: rgba(34,197,94,.14); }
+.ponto-tipo.saida.sugerido { border-color: #f59e0b; background: rgba(245,158,11,.14); }
+.ponto-ok-ic { width: 72px; height: 72px; border-radius: 50%; background: #22c55e; color: #fff; font-size: 44px; line-height: 72px; margin: 6px auto; }
+.ponto-ok.saida .ponto-ok-ic { background: #f59e0b; }
+.ponto-ok-hora { font-size: 44px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; }
+.ponto-terms { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
+.ponto-term { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 10px; }
+.ponto-term span { display: flex; flex-direction: column; }
+.ponto-term small, .ponto-cfg-lin small { color: var(--suave); display: block; font-size: 12px; }
+.ponto-term.inativo { opacity: .55; }
+.ponto-cfg { display: flex; flex-direction: column; margin: 6px 0 12px; }
+.ponto-cfg-cab, .ponto-cfg-lin { display: grid; grid-template-columns: 1fr 64px 64px 92px; gap: 6px; align-items: center; padding: 6px 4px; }
+.ponto-cfg-cab { font-size: 12px; color: var(--suave); font-weight: 700; }
+.ponto-cfg-lin { border-top: 1px solid var(--borda); }
+.ponto-cfg-lin .check { justify-content: center; }
+.tabela-ponto { width: 100%; border-collapse: collapse; }
+.tabela-ponto th, .tabela-ponto td { padding: 6px 4px; border-bottom: 1px solid var(--borda); text-align: left; font-variant-numeric: tabular-nums; }
+.tabela-ponto td small { color: var(--suave); }
+.tabela-ponto .falta { color: #ff8a8a; }
+.ponto-terminal .cartao h3, .ponto-ok h3 { text-align: center; }
