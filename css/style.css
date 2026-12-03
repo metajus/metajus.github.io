@@ -619,6 +619,7 @@ svg.graf.rosca .r-sub { fill: var(--suave); font-size: 9.5px; font-weight: 600; 
 .fl-c2 { font-size: 11.5pt; font-weight: 700; line-height: 1.15; margin-bottom: 4pt; }
 .fl-c3 { font-size: 9.5pt; line-height: 1.15; margin-bottom: 28pt; }
 .fl-c3 b { color: #0c2d57; }
+.fl-nq { white-space: nowrap; }
 .fl-tit { font-size: 16pt; font-weight: 700; text-align: center; margin: 12pt 0 30pt; letter-spacing: .02em; color: #000; }
 .fl-sub { text-align: center; font-size: 11pt; font-weight: 700; margin: -18pt 0 22pt; text-transform: uppercase; }
 .fl-p { text-align: justify; line-height: 1.5; text-indent: 20mm; margin: 0 0 10pt; hyphens: manual; }
