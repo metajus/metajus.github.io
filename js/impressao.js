@@ -428,13 +428,38 @@
     return new Promise((ok, erro) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => erro(new Error('não consegui desenhar a folha')); i.src = url; });
   }
 
+  let libH2c = null;
+  function carregarHtml2canvas() {
+    if (window.html2canvas) return Promise.resolve(window.html2canvas);
+    if (!libH2c) libH2c = new Promise((ok, erro) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+      sc.onload = () => ok(window.html2canvas);
+      sc.onerror = () => { libH2c = null; erro(new Error('sem internet')); };
+      document.head.appendChild(sc);
+    });
+    return libH2c;
+  }
+  // confere se a folha desenhada é clara (cantos brancos), e não pintada de escuro
+  function folhaClara(cv) {
+    try {
+      const cx = cv.getContext('2d'); const w = cv.width, h = cv.height;
+      const pts = [[8, 8], [w - 9, 8], [8, Math.round(h * 0.5)], [w - 9, Math.round(h * 0.5)]];
+      let soma = 0;
+      for (const [x, y] of pts) { const d = cx.getImageData(x, y, 1, 1).data; soma += (d[0] + d[1] + d[2]) / 3; }
+      return soma / pts.length > 200;
+    } catch (_) { return true; }
+  }
+
   // Documentos no celular: cada folha vira uma imagem branca antes de imprimir
   // (o modo escuro do navegador/app instalado deixava a folha preta).
   async function folhasEmImagens(area) {
     const espera = telaEspera();
     const b = espera.querySelector('b'); if (b) b.textContent = 'Preparando a impressão…';
     const caixa = document.createElement('div');
-    caixa.style.cssText = 'position:fixed;left:-30000px;top:0;width:210mm;background:#fff;color:#000;';
+    // a folha fica atrás da tela "Preparando…" (fora da tela o html2canvas pode sair em branco)
+    espera.style.background = 'rgba(0,0,0,.92)';
+    caixa.style.cssText = 'position:fixed;left:0;top:0;width:210mm;background:#fff;color:#000;z-index:9998;';
     document.body.appendChild(caixa);
     try {
       const css = cssDasFolhas();
@@ -451,16 +476,28 @@
         caixa.innerHTML = `<style>${css}</style>`; caixa.appendChild(cl);
         await Promise.all([...cl.querySelectorAll('img')].map((i) => i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; })));
         const altura = Math.max(HPX, Math.ceil(cl.getBoundingClientRect().height));
-        const xhtml = new XMLSerializer().serializeToString(cl);
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WPX}" height="${altura}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${WPX}px;background:#fff;color:#000"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
-        const im = await carregarImagem('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+        // 1º jeito: html2canvas desenha a folha a partir das cores do próprio código (o modo escuro
+        // do celular não interfere). 2º jeito, se falhar: imagem SVG.
+        let im = null;
+        try {
+          const h2c = await carregarHtml2canvas();
+          const cv0 = await h2c(cl, { scale: ESC, backgroundColor: '#ffffff', useCORS: true, logging: false, width: WPX, height: altura, windowWidth: WPX });
+          if (folhaClara(cv0)) im = { cv: cv0 };
+        } catch (e) { console.warn('html2canvas', e); }
+        if (!im) {
+          const xhtml = new XMLSerializer().serializeToString(cl);
+          const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WPX}" height="${altura}"><foreignObject x="0" y="0" width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${WPX}px;background:#fff;color:#000"><style>${css.replace(/</g, '\\3c ')}</style>${xhtml}</div></foreignObject></svg>`;
+          im = await carregarImagem('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+        }
         const nFolhas = Math.ceil(altura / HPX - 0.02);
         for (let k = 0; k < nFolhas; k++) {
           const cv = document.createElement('canvas');
           cv.width = Math.round(WPX * ESC); cv.height = Math.round(HPX * ESC);
           const cx = cv.getContext('2d');
           cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
-          cx.drawImage(im, 0, k * HPX, WPX, HPX, 0, 0, cv.width, cv.height);
+          if (im.cv) cx.drawImage(im.cv, 0, Math.round(k * HPX * ESC), cv.width, cv.height, 0, 0, cv.width, cv.height);
+          else cx.drawImage(im, 0, k * HPX, WPX, HPX, 0, 0, cv.width, cv.height);
+          if (!folhaClara(cv)) throw new Error('a folha saiu escura');
           const blob = await new Promise((ok) => cv.toBlob(ok, 'image/jpeg', 0.92));
           if (!blob) throw new Error('não consegui desenhar a folha');
           urls.push(URL.createObjectURL(blob));
@@ -470,5 +507,5 @@
     } finally { caixa.remove(); espera.remove(); }
   }
 
-  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, dataExtenso, hojeISO, CAB, ROD };
+  window.Impressao = { documento, copiaDocumento, tabela, imprimir, pdfLista, ehCelular, _folhasEmImagens: folhasEmImagens, dataExtenso, hojeISO, CAB, ROD };
 })();
