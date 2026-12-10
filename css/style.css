@@ -871,3 +871,7 @@ body.com-camera { overflow: hidden; }
 .u-senha .u-nova { flex: 1; min-width: 140px; margin: 0; }
 .u-senha-ok { margin: 0 0 6px; }
 .u-senha-ok code { font-size: 1.15em; padding: 2px 8px; border-radius: 6px; background: var(--marinho-2); user-select: all; }
+
+/* Criar acesso sem e-mail (administração) */
+.grade2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+@media (max-width: 560px) { .grade2 { grid-template-columns: 1fr; } }
