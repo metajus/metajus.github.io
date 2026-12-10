@@ -150,12 +150,12 @@
     // Documentos no celular: a folha é desenhada como imagem branca (html2canvas) antes de imprimir,
     // igual às listas — assim o modo escuro do celular não deixa a folha preta.
     // Se não der para desenhar, imprime do jeito de sempre.
-    if (tipo === 'doc' && ehCelular() && area.querySelector('.folha') && !opcoes.direto) {
+    if (tipo === 'doc' && precisaImagem() && area.querySelector('.folha') && !opcoes.direto) {
       return folhasEmImagens(area)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
         .catch((e) => { console.error(e); imprimir(html, Object.assign({}, opcoes, { direto: true })); });
     }
-    if (tipo === 'lista' && ehCelular()) {
+    if (tipo === 'lista' && precisaImagem()) {
       return listaEmImagens(area, titulo)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
         .catch((e) => { console.error(e); aviso('Não consegui preparar a impressão: ' + (e.message || e)); });
@@ -195,6 +195,10 @@
     });
   }
 
+  // Só o Android (Samsung Internet etc.) escurece a folha no modo escuro; lá a folha vira imagem antes.
+  // No iPhone a impressão precisa abrir no mesmo toque (o iOS ignora a impressão aberta depois de
+  // alguns segundos), então lá imprime direto, como sempre imprimiu.
+  function precisaImagem() { return /Android/i.test(navigator.userAgent); }
   function ehCelular() {
     return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   }

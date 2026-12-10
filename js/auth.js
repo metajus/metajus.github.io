@@ -108,6 +108,13 @@
       ).join('') + '</div>';
     },
     lerChecks(nome, raiz) { return UI.$$(`input[name="${nome}"]:checked`, raiz).map((i) => i.value); },
+    // Login sem e-mail: "Juiz Gabriel" vira juiz.gabriel@metajus.local por dentro
+    slugLogin(v) {
+      return String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()
+        .replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '').replace(/\.{2,}/g, '.').replace(/^[._-]+|[._-]+$/g, '').slice(0, 40);
+    },
+    emailDoLogin(v) { v = String(v || '').trim(); return v.includes('@') ? v : UI.slugLogin(v) + '@metajus.local'; },
+    mostrarEmail(e) { e = String(e || ''); return e.endsWith('@metajus.local') ? 'Login: ' + e.split('@')[0] : e; },
     selectSetor(atual, id) {
       return `<select id="${id}">` + ['Cartório', 'Gabinete', 'Híbrido'].map((s) =>
         `<option${s === atual ? ' selected' : ''}>${s}</option>`).join('') + '</select>';
@@ -225,7 +232,7 @@
         ${marca}
         <form id="fLogin" class="cartao">
           <h2>Entrar</h2>
-          <label>E-mail<input type="email" id="lEmail" autocomplete="email" required></label>
+          <label>E-mail ou login<input type="text" id="lEmail" autocomplete="username" autocapitalize="off" spellcheck="false" required></label>
           <label>Senha<input type="password" id="lSenha" autocomplete="current-password" required></label>
           <button class="btn primario" type="submit">Entrar</button>
           <button class="btn link" type="button" id="lEsqueci">Esqueci minha senha</button>
@@ -242,7 +249,7 @@
       e.preventDefault();
       const b = e.submitter || UI.$('#fLogin .primario');
       UI.ocupado(b, async () => {
-        await DB.entrar(UI.$('#lEmail').value.trim(), UI.$('#lSenha').value);
+        await DB.entrar(UI.emailDoLogin(UI.$('#lEmail').value), UI.$('#lSenha').value);
         location.hash = '#/';
         App.rotear();
       });
@@ -250,6 +257,7 @@
     UI.$('#lEsqueci').addEventListener('click', (e) => {
       const email = UI.$('#lEmail').value.trim();
       if (!email) { UI.toast('Digite seu e-mail no campo acima primeiro.'); return; }
+      if (!email.includes('@')) { UI.toast('Quem entra com login (sem e-mail) deve pedir uma nova senha ao administrador.'); return; }
       UI.ocupado(e.target, async () => {
         await DB.recuperarSenha(email);
         UI.toast('Enviamos um link para redefinir a senha no seu e-mail.', 'ok');
@@ -315,7 +323,7 @@
           <p>${bloqueado
             ? 'Seu acesso foi suspenso pelo administrador. Procure-o se achar que é um engano.'
             : 'Seu cadastro foi enviado. Assim que o administrador da vara aprovar, os painéis aparecem aqui.'}</p>
-          ${perfil ? `<p class="dica">${UI.esc(perfil.nome)} · ${UI.esc(perfil.email)}</p>` : ''}
+          ${perfil ? `<p class="dica">${UI.esc(perfil.nome)} · ${UI.esc(UI.mostrarEmail(perfil.email))}</p>` : ''}
           <button class="btn primario" id="pAtualizar">Verificar novamente</button>
           <button class="btn link" id="pSair">Sair</button>
         </div>

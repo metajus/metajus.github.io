@@ -1177,7 +1177,6 @@
       const html = $('#atdDocF').innerHTML + $('#atdCopiaF').innerHTML;
       const nomeArq = (m.titulo.split(' — ')[0] + ' - ' + (dados.nome || dados.requerente || dados.razao || dados.adv || '')).trim().replace(/\s+-\s*$/, '');
       Impressao.imprimir(html, { titulo: nomeArq, tipo: 'doc' });
-      if (navigator.standalone) UI.toast('Se a impressão não abrir, toque em Compartilhar › Imprimir.', 'ok');
     });
     $('#atdLimpar').addEventListener('click', () => {
       if (!confirmar('Apagar os dados digitados e começar outro documento?')) return;
@@ -2521,6 +2520,19 @@
           ${equipe.map((u) => editorUsuario(u)).join('') || '<p class="dica">Ninguém ainda.</p>'}
         </div>
 
+        <div class="cartao" id="adminLogin">
+          <h3>${ic('pessoa')} Criar acesso sem e-mail</h3>
+          <p class="dica">Para quem não quer cadastrar e-mail (por exemplo, um magistrado). Você cria o login e a senha, e a pessoa entra digitando o <b>login</b> no lugar do e-mail. O acesso já nasce aprovado.</p>
+          <div class="grade2">
+            <label>Nome<input id="lgNome" autocomplete="off" placeholder="Ex.: Gabriel Souza"></label>
+            <label>Login<input id="lgLogin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ex.: Juiz Gabriel"></label>
+            <label>Senha (mínimo 6)<input id="lgSenha" autocomplete="off" spellcheck="false"></label>
+            <label>Setor ${UI.selectSetor('Gabinete', 'lgSetor')}</label>
+          </div>
+          <p class="dica" id="lgPrevia"></p>
+          <button class="btn primario" id="lgCriar">Criar acesso</button>
+        </div>
+
         <div class="cartao" id="adminPonto"></div>
 
         <div class="cartao centro" id="cartaoQR">
@@ -2545,6 +2557,7 @@
       </section>`);
 
     if (window.Ponto) Ponto.secaoAdmin($('#adminPonto'), S.usuarios);
+    ligarCriarLogin();
 
     // QR Code
     try {
@@ -2588,7 +2601,7 @@
     return `
       <div class="usuario st-${u.status}" data-id="${u.id}">
         <div class="usuario-cab">
-          <div><b>${esc(u.nome)}</b>${eu ? ' (você)' : ''}<br><small>${esc(u.email)}</small></div>
+          <div><b>${esc(u.nome)}</b>${eu ? ' (você)' : ''}<br><small>${esc(UI.mostrarEmail(u.email))}</small></div>
           <span class="selo st-${u.status}">${u.status}</span>
         </div>
         <div class="linha2">
@@ -2631,6 +2644,36 @@
       UI.toast('Feito.', 'ok');
       if (id === S.perfil.id) S.perfil = await DB.meuPerfil();
       telaAdmin();
+    });
+  }
+
+  // Acesso só com login e senha (sem e-mail), criado pelo administrador
+  function ligarCriarLogin() {
+    const box = $('#adminLogin'); if (!box) return;
+    $('#lgSenha').value = senhaSugerida();
+    const previa = () => {
+      const lg = UI.slugLogin($('#lgLogin').value);
+      $('#lgPrevia').innerHTML = lg ? `Para entrar, a pessoa digita <b>${esc(lg)}</b> (ou como você escreveu acima) no campo "E-mail ou login".` : '';
+    };
+    $('#lgLogin').addEventListener('input', previa);
+    $('#lgCriar').addEventListener('click', (ev) => {
+      const nome = $('#lgNome').value.trim() || $('#lgLogin').value.trim();
+      const login = UI.slugLogin($('#lgLogin').value);
+      const senha = $('#lgSenha').value.trim();
+      const setor = $('#lgSetor').value;
+      if (login.length < 3) { UI.toast('Escreva um login com pelo menos 3 letras.', 'erro'); $('#lgLogin').focus(); return; }
+      if (senha.length < 6) { UI.toast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); $('#lgSenha').focus(); return; }
+      UI.ocupado(ev.target, async () => {
+        await DB.adminCriarLogin({ nome, login, senha, setor });
+        box.innerHTML = `
+          <h3>${ic('pessoa')} Acesso criado</h3>
+          <p class="u-senha-ok"><b>${esc(nome)}</b> já pode entrar no app.</p>
+          <p>Login: <code>${esc(login)}</code><br>Senha: <code>${esc(senha)}</code></p>
+          <p class="dica">Passe os dados pessoalmente. Na tela de entrada, digite o login no campo "E-mail ou login". Depois, a senha pode ser trocada em <b>Minha conta</b>. Ajuste os finais e o papel no cartão da pessoa, em <b>Equipe</b>.</p>
+          <button class="btn secundario" id="lgOk">Concluir</button>`;
+        $('#lgOk').addEventListener('click', () => telaAdmin());
+        UI.toast('Acesso criado.', 'ok');
+      });
     });
   }
 
@@ -2678,7 +2721,7 @@
       <section>
         <div class="cartao">
           <h3>${esc(p.nome)}</h3>
-          <p>${esc(p.email)}</p>
+          <p>${esc(UI.mostrarEmail(p.email))}</p>
           <p>Setor: <b>${esc(p.setor)}</b> · Papel: <b>${p.role === 'admin' ? 'Administrador' : 'Servidor'}</b></p>
           <p>Especialidades: <b>${esc((p.especialidades || []).join(', '))}</b></p>
           <div class="rotulo">Meus sequenciais</div>

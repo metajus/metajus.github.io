@@ -63,7 +63,13 @@
         ok(await sb.from('usuarios').update(campos).eq('id', id));
       },
       async excluirUsuario(id) {
+        // acesso criado só com login: apaga também a conta de entrada (senão o login fica preso)
+        const { data: u } = await sb.from('usuarios').select('email').eq('id', id).maybeSingle();
+        if (u && /@metajus\.local$/.test(u.email || '')) { ok(await sb.rpc('admin_excluir_login', { usuario: id })); return; }
         ok(await sb.from('usuarios').delete().eq('id', id));
+      },
+      async adminCriarLogin(d) {
+        return ok(await sb.rpc('admin_criar_login', { p_login: d.login, p_nome: d.nome, p_senha: d.senha, p_setor: d.setor }));
       },
 
       async substituirAcervo(itens, resumo) {
@@ -419,6 +425,16 @@
       async pontoDesativarTerminal(term) { exigeAdmin(); const t = pt().terms.find((x) => x.id === term); if (t) t.ativo = false; salvar(); },
       async pontoListarConfig() { exigeAdmin(); return Object.entries(pt().cfg).map(([id, c]) => ({ usuario_id: id, participa: !!c.participa, ver_extrato: !!c.ver, tem_pin: !!c.pin, bloqueado: false })); },
       async pontoSalvarConfig(usuario, participa, ver) { exigeAdmin(); const P = pt(); P.cfg[usuario] = Object.assign(P.cfg[usuario] || {}, { participa, ver }); salvar(); },
+      async adminCriarLogin(d) {
+        exigeAdmin();
+        const email = d.login + '@metajus.local';
+        if (!/^[a-z0-9._-]{3,40}$/.test(d.login)) throw new Error('Login inválido: use letras, números e ponto.');
+        if (!d.senha || d.senha.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+        if (st.usuarios.some((x) => x.email.toLowerCase() === email)) throw new Error('Este login já existe. Escolha outro.');
+        const u = { id: uid(), nome: d.nome || d.login, email, setor: d.setor || 'Gabinete', especialidades: ['Geral'], sequenciais: [], role: 'servidor', status: 'aprovado', criado_em: agora() };
+        st.usuarios.push(u); st.senhas[u.id] = d.senha; salvar();
+        return u.id;
+      },
       async adminDefinirSenha(usuario, nova) {
         exigeAdmin(); if (usuario === st.sessao) throw new Error('Para a sua própria senha, use Minha conta.');
         if (!nova || nova.length < 6) throw new Error('A senha precisa ter pelo menos 6 caracteres.');
