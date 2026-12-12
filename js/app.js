@@ -19,7 +19,7 @@
     perfil: null, usuarios: [], processos: [], cumpridos: [], importacoes: [],
     comandos: [], repasses: [], meta: null, filas: null, meta2: null, tarefas: null
   };
-  const estadoParadosInicial = () => ({ faixa: null, eAcima: false, local: null, seqs: null, fila: '', busca: '', limite: 200, ocultarCumpridos: false, soMeta2: false, chegando: false, verFora: false });
+  const estadoParadosInicial = () => ({ faixa: null, eAcima: false, local: null, seqs: null, fila: '', busca: '', limite: 200, ocultarCumpridos: false, soMeta2: false, chegando: false });
   // Processos parados que não dependem do cartório (estão em fila de outro setor), pela fila/fluxo do SAJ
   const REGRAS_FORA = [
     { cat: 'funjuris', rot: 'FUNJURIS / custas', re: /funjuris|exigibilidade suspensa/i },
@@ -229,7 +229,7 @@
     const meus = meusProcessos();
     const cumpridosSet = new Set(S.cumpridos.map((c) => c.numero));
     const meusCart = meus.filter((p) => p.local === 'Cartório');
-    const pendentesCart = meusCart.filter((p) => !cumpridosSet.has(p.numero) && !motivosFora(p, 'Cartório').length);
+    const pendentesCart = meusCart.filter((p) => !cumpridosSet.has(p.numero));
     const meusHoje = S.cumpridos.filter((c) => c.usuario_id === S.perfil.id && hoje(c.cumprido_em)).length;
     const av = avisosParaMim();
     const imp = S.importacoes;
@@ -242,6 +242,7 @@
     const porFaixa = {};
     for (const p of pendentesCart) porFaixa[p.faixa] = (porFaixa[p.faixa] || 0) + 1;
     const chegam100 = pendentesCart.filter((p) => quandoFaz100(p)).length;
+    const foraCart = S.processos.filter((p) => p.local === 'Cartório' && motivosFora(p, 'Cartório').length).length;
     const faixasDesc = [...cfg.FAIXAS].reverse();
 
     const hora = new Date().getHours();
@@ -261,6 +262,7 @@
 
         <nav class="grade-modulos">
           <a class="modulo" href="#/parados"><span class="mod-ic">${ic('relogio')}</span><b>Processos Parados</b><small>Sua lista por faixa de dias</small>${pendentesCart.length ? `<span class="contador">${pendentesCart.length}</span>` : ''}</a>
+          <a class="modulo fora" href="#/fora"><span class="mod-ic">${ic('cadeado')}</span><b>Não depende do cartório</b><small>${foraCart ? `${foraCart} parado(s) em fila de outro setor · relação para a Corregedoria` : 'Conclusos, FUNJURIS, Tribunal… relação para a Corregedoria'}</small></a>
           <a class="modulo" href="#/filas"><span class="mod-ic">${ic('lista')}</span><b>Filas de Cumprimento</b><small>Onde os processos estão parados no SAJ</small></a>
           <a class="modulo" href="#/meta"><span class="mod-ic">${ic('grafico')}</span><b>Painel e Meta</b><small>Gráficos da meta, evolução e acervo</small></a>
           <a class="modulo m2" href="#/meta2"><span class="mod-ic">${ic('alvo')}</span><b>Meta 2 · CNJ</b><small>${m2c ? `${Graficos.fmt(Math.round(m2c.pct * 10) / 10)}% · ${m2c.saldo} antigos pendentes` : 'Processos mais antigos'}</small>${m2meus ? `<span class="contador">${m2meus}</span>` : ''}</a>
@@ -306,7 +308,7 @@
   async function telaParados() {
     UI.topo('Processos Parados', 'Finais ' + UI.listaSeq(S.perfil.sequenciais), true);
     UI.render('<div class="carregando">Carregando processos…</div>');
-    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades', 'fora');
+    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades');
 
     const q = consultaHash();
     if (q.get('m2') === '1') { estadoParados.soMeta2 = true; estadoParados.faixa = null; }
@@ -355,7 +357,6 @@
           ${S.prior && S.prior.size ? `<div class="pr-filtro" id="pPrior">${[['', 'Todos'], ['todas', 'Só prioridades'], ['mpu', '&#128737; MPU'], ['saude', '&#10010; Saúde']].map(([v, t]) =>
             `<button type="button" class="chip${(estadoParados.prior || '') === v ? ' on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>` : ''}
         </div>
-        <div id="pFora"></div>
         <div id="pAviso"></div>
         <div id="pResumo" class="resumo-lista"></div>
         <div id="pLista" class="lista"></div>
@@ -383,11 +384,6 @@
       $$('#pPrior .chip').forEach((x) => x.classList.toggle('on', x === b)); atualizar();
     });
     $('#pLista').addEventListener('click', acaoProcesso);
-    $('#pFora').addEventListener('click', (e) => {
-      if (!e.target.closest('[data-acao="fora"]')) return;
-      estadoParados.verFora = !estadoParados.verFora; estadoParados.chegando = false; estadoParados.limite = 200; atualizar();
-      $('#pFora').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
     $('#pAviso').addEventListener('click', (e) => {
       if (!e.target.closest('[data-acao="chegando"]')) return;
       estadoParados.chegando = !estadoParados.chegando; estadoParados.limite = 200; atualizar();
@@ -401,21 +397,7 @@
     const seqs = new Set(st.seqs);
     const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
     const m2 = m2Mapa();
-    const baseTodos = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
-    // Separa os que estão em fila de outro setor (FUNJURIS, Tribunal, concluso etc.): não dependem do cartório
-    const fora = new Map();
-    for (const p of baseTodos) { const ms = motivosFora(p, st.local); if (ms.length) fora.set(p.numero, ms); }
-    if (!fora.size) st.verFora = false;
-    const base0 = baseTodos.filter((p) => st.verFora ? fora.has(p.numero) : !fora.has(p.numero));
-    const porMotivo = {};
-    for (const ms of fora.values()) for (const m of ms) porMotivo[m.regra.rot] = (porMotivo[m.regra.rot] || 0) + 1;
-    $('#pFora').innerHTML = fora.size ? `
-      <div class="aviso-fora${st.verFora ? ' on' : ''}">
-        <div>&#128274; <b>${fora.size}</b> processo(s) parados <b>não dependem ${st.local === 'Gabinete' ? 'do gabinete' : 'do cartório'}</b> (estão em fila de outro setor) e ficam fora da lista de trabalho.
-          <small>${Object.entries(porMotivo).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)}: <b>${v}</b>`).join(' · ')}</small>
-          ${st.verFora ? '<small>Use o botão <b>Imprimir</b> abaixo para entregar esta relação à Corregedoria.</small>' : ''}</div>
-        <button class="btn mini ${st.verFora ? 'secundario' : 'primario'}" data-acao="fora">${st.verFora ? 'Voltar à lista de trabalho' : 'Ver relação'}</button>
-      </div>` : '';
+    const base0 = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
     // Fila: opções com contagem (dentro do local e finais escolhidos)
     const contFila = {};
     for (const p of base0) if (p.fila) contFila[p.fila] = (contFila[p.fila] || 0) + 1;
@@ -435,7 +417,7 @@
 
     // Aviso: os que completam 100 dias nos próximos dias (dentro dos filtros escolhidos)
     const q100 = new Map();
-    if (!st.verFora) for (const p of base) { if (cumpridos.has(p.numero)) continue; const q = quandoFaz100(p); if (q) q100.set(p.numero, q); }
+    for (const p of base) { if (cumpridos.has(p.numero)) continue; const q = quandoFaz100(p); if (q) q100.set(p.numero, q); }
     if (!q100.size) st.chegando = false;
     const porDia = {};
     for (const q of q100.values()) { const k = q.data.getTime(); porDia[k] = (porDia[k] || 0) + 1; }
@@ -459,12 +441,7 @@
     if (st.chegando) lista.sort((a, b) => (q100.get(a.numero).falta - q100.get(b.numero).falta) || a.numero.localeCompare(b.numero));
 
     const feitos = lista.filter((p) => cumpridos.has(p.numero)).length;
-    IMPRESSOES.parados = () => st.verFora ? ({
-      titulo: 'Processos parados que não dependem ' + (st.local === 'Gabinete' ? 'do gabinete' : 'do cartório'),
-      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''} · situação conforme as filas do SAJ (relatório Fluxo e Fila)`,
-      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Onde está' }],
-      linhas: lista.map((p) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoFora(fora.get(p.numero) || [])])
-    }) : ({
+    IMPRESSOES.parados = () => ({
       titulo: 'Processos parados' + (st.fila ? ' — ' + st.fila : ''),
       sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''}${st.soMeta2 ? ' · só Meta 2' : ''}${st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : ''}${st.chegando ? ' · completam 100 dias nos próximos 7 dias' : ''}`,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
@@ -482,6 +459,78 @@
       (lista.length > st.limite ? `<button class="btn secundario" data-acao="mais">Mostrar mais (${lista.length - st.limite})</button>` : '');
   }
 
+  // ======================= NÃO DEPENDE DO CARTÓRIO =======================
+  //  #/fora  processos parados que estão em fila de outro setor (concluso, FUNJURIS, Tribunal…).
+  //  É só uma relação à parte: a tela Processos Parados continua com os mesmos números do SAJ.
+  let estadoFora = { local: 'Cartório', faixa: null, motivo: '' };
+  async function telaFora() {
+    UI.topo('Não depende do cartório', 'Parados em fila de outro setor', true);
+    UI.render('<div class="carregando">Carregando…</div>');
+    await carregar('processos', 'filas', 'fora');
+    UI.render(`
+      <section>
+        ${UI.ajuda('fora', 'Para que serve esta tela', [
+          'Aqui ficam os processos que aparecem como <b>parados</b> no SAJ Insights, mas estão numa fila de <b>outro setor</b>: concluso com o magistrado, FUNJURIS/custas, Tribunal, precatório ou suspenso por decisão.',
+          'A tela <b>Processos Parados</b> continua igual ao SAJ. Esta é só uma <b>relação à parte</b>, para explicar esses casos.',
+          'Use o botão <b>Imprimir</b> para entregar a relação à Corregedoria ou à chefia, com a coluna "Onde está".'
+        ])}
+        <div class="cartao filtros">
+          <div class="abas" id="foLocal">${['Cartório', 'Gabinete'].map((l) => `<button class="aba${estadoFora.local === l ? ' on' : ''}" data-local="${l}">${l}</button>`).join('')}</div>
+          <div class="rotulo">Faixa de dias parados</div>
+          <div class="faixas" id="foFaixas"></div>
+          <div class="rotulo">Onde está</div>
+          <div class="pr-filtro" id="foMotivos"></div>
+          <p class="dica" id="foFonte"></p>
+        </div>
+        <div id="foResumo" class="resumo-lista"></div>
+        <div id="foLista" class="lista"></div>
+      </section>`);
+    $('#foLocal').addEventListener('click', (e) => { const b = e.target.closest('.aba'); if (!b) return; estadoFora = { local: b.dataset.local, faixa: null, motivo: '' }; $$('#foLocal .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharFora(); });
+    $('#foFaixas').addEventListener('click', (e) => { const b = e.target.closest('.faixa'); if (!b) return; estadoFora.faixa = b.dataset.f === '' ? null : +b.dataset.f; desenharFora(); });
+    $('#foMotivos').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.motivo = b.dataset.v; desenharFora(); });
+    desenharFora();
+  }
+  function desenharFora() {
+    const st = estadoFora;
+    const todos = [];
+    for (const p of S.processos) { if (p.local !== st.local) continue; const ms = motivosFora(p, st.local); if (ms.length) todos.push({ p, ms }); }
+    const motivos = {};
+    for (const x of todos) for (const m of x.ms) motivos[m.regra.rot] = (motivos[m.regra.rot] || 0) + 1;
+    if (st.motivo && !motivos[st.motivo]) st.motivo = '';
+    const porMotivo = todos.filter((x) => !st.motivo || x.ms.some((m) => m.regra.rot === st.motivo));
+    const cont = {};
+    for (const x of porMotivo) cont[x.p.faixa] = (cont[x.p.faixa] || 0) + 1;
+    const faixas = Object.keys(cont).map(Number).sort((a, b) => b - a);
+    $('#foFaixas').innerHTML = `<button class="faixa${st.faixa == null ? ' on' : ''}" data-f=""><b>${porMotivo.length}</b><small>Todas</small></button>` +
+      faixas.map((f) => `<button class="faixa ${classeFaixa(f)}${st.faixa === f ? ' on' : ''}" data-f="${f}"><b>${cont[f]}</b><small>${rotuloFaixa(f)}</small></button>`).join('');
+    $('#foMotivos').innerHTML = [['', 'Todos'], ...Object.entries(motivos).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, `${k} (${v})`])]
+      .map(([v, t]) => `<button type="button" class="chip${st.motivo === v ? ' on' : ''}" data-v="${esc(v)}">${esc(t)}</button>`).join('');
+    const u = S.filas;
+    $('#foFonte').innerHTML = u && u.criado_em ? `Situação conforme a planilha <b>Fluxo e Fila</b> importada em ${new Date(u.criado_em).toLocaleDateString('pt-BR')}. Importe-a no mesmo dia da planilha de parados.` : 'Importe a planilha <b>Fluxo e Fila</b> para o app reconhecer todas as filas de cada processo.';
+    const lista = porMotivo.filter((x) => st.faixa == null || x.p.faixa === st.faixa)
+      .sort((a, b) => b.p.faixa - a.p.faixa || a.p.numero.localeCompare(b.p.numero));
+    const quem = st.local === 'Gabinete' ? 'do gabinete' : 'do cartório';
+    IMPRESSOES.fora = () => ({
+      titulo: 'Processos parados que não dependem ' + quem,
+      sub: `${st.local}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ' · todas as faixas'}${st.motivo ? ' · ' + st.motivo : ''} · situação conforme as filas do SAJ${u && u.criado_em ? ' (Fluxo e Fila de ' + new Date(u.criado_em).toLocaleDateString('pt-BR') + ')' : ''}`,
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Onde está' }],
+      linhas: lista.map(({ p, ms }) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoFora(ms)])
+    });
+    $('#foResumo').innerHTML = botaoImprimir('fora') + ` ${lista.length} processo(s) parados que não dependem ${quem}`;
+    if (!todos.length) { $('#foLista').innerHTML = `<div class="vazio">Nenhum processo parado em fila de outro setor${S.filas ? '' : ' (importe a planilha Fluxo e Fila)'}.</div>`; return; }
+    $('#foLista').innerHTML = lista.slice(0, 300).map(({ p, ms }) => `
+      <div class="proc" data-n="${esc(p.numero)}">
+        <div class="proc-num">${esc(p.numero)}</div>
+        <div class="proc-meta">
+          <span class="badge ${classeFaixa(p.faixa)}">${esc(p.faixa_texto || rotuloFaixa(p.faixa))}</span>
+          ${ms.map((m) => `<span class="badge fora">&#128274; ${esc(m.regra.rot)}</span>`).join('')}
+          <span>Seq. ${p.sequencial == null ? 'sem' : p.sequencial}</span>
+          ${p.ultima_mov ? `<span>Últ. mov. ${p.ultima_mov.split('-').reverse().join('/')}</span>` : ''}
+        </div>
+        <div class="proc-fila">${ic('lista')} ${esc(ms.map((m) => m.fila).filter(Boolean).join(' · '))}</div>
+      </div>`).join('') + (lista.length > 300 ? `<div class="dica">Mostrando 300 de ${lista.length}. A impressão traz todos.</div>` : '');
+  }
+
   function itemProcesso(p, c, semAcoes) {
     const meu = c && c.usuario_id === S.perfil.id;
     return `
@@ -490,7 +539,6 @@
         <div class="proc-meta">
           ${seloPrior(prioridadeDe(p.numero))}
           <span class="badge ${classeFaixa(p.faixa)}">${esc(p.faixa_texto || rotuloFaixa(p.faixa))}</span>
-          ${S.foraFila && motivosFora(p, p.local).length ? `<span class="badge fora" title="${esc(textoFora(motivosFora(p, p.local)))}">&#128274; ${esc(motivosFora(p, p.local).map((m) => m.regra.rot).join(' · '))}</span>` : ''}
           ${!c && quandoFaz100(p) ? `<span class="badge b100" title="Completa 100 dias sem movimentação">&#9203; faz 100 dias ${textoFaz100(quandoFaz100(p))}</span>` : ''}
           ${m2Mapa().has(p.numero) ? `<span class="badge m2" title="Meta 2 CNJ: processo antigo pendente de julgamento">Meta 2 · ${m2Mapa().get(p.numero).ano}</span>` : ''}
           <span>Seq. ${p.sequencial == null ? 'sem' : p.sequencial}</span>
@@ -1451,10 +1499,8 @@
     const m2 = m2Mapa();
     const digitos = (st.busca || '').replace(/\D/g, '');
     // Mesmos filtros da tela: local, faixa (e acima), busca e Meta 2
-    // Fora do alcance (relação para a Corregedoria) e "faz 100 dias" seguem o que está na tela
-    const foraDe = (p) => motivosFora(p, st.local);
+    // "Faz 100 dias" segue o que está na tela
     const base = S.processos.filter((p) => p.local === st.local &&
-      (st.verFora ? foraDe(p).length > 0 : foraDe(p).length === 0) &&
       (st.chegando ? (!cumpridos.has(p.numero) && !!quandoFaz100(p)) : (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa))) &&
       (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
       (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
@@ -1466,18 +1512,17 @@
       return base.filter((p) => s.has(p.fila || '') && (!seqs || seqs.has(p.sequencial == null ? -1 : p.sequencial)) && (!pend || !cumpridos.has(p.numero)));
     };
     const faixaTxt = st.chegando ? ' · completam 100 dias nos próximos 7 dias' : st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ' · todas as faixas';
-    const titFora = 'Processos parados que não dependem ' + (st.local === 'Gabinete' ? 'do gabinete' : 'do cartório');
     abrirPainelImpressao({
-      titulo: st.verFora ? titFora : 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.verFora ? ' · situação conforme as filas do SAJ' : '') + (st.soMeta2 ? ' · só Meta 2' : '') + (st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : '') + ' · prioridades e mais parados primeiro',
+      titulo: 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.soMeta2 ? ' · só Meta 2' : '') + (st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : '') + ' · prioridades e mais parados primeiro',
       filas, filasIniciais: st.fila ? [st.fila] : null, seqsIniciais: st.seqs,
       pendentes: true,
       contar: (sel, seqs, pend) => filtrar(sel, seqs, pend).length,
-      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: st.verFora ? 'Onde está' : 'Situação' }],
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
       carregar: async (sel, op) => filtrar(sel, null, op && op.pendentes)
         .sort((a, b) => (pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero))) || b.faixa - a.faixa || a.numero.localeCompare(b.numero))
         .map((p) => { const c = cumpridos.get(p.numero); return { numero: p.numero, seq: p.sequencial, fila: p.fila,
           linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, (p.faixa_texto || rotuloFaixa(p.faixa)) + (st.chegando && quandoFaz100(p) ? ' (faz 100 dias ' + textoFaz100(quandoFaz100(p)) + ')' : ''), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '',
-            st.verFora ? textoFora(foraDe(p)) : textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
+            textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
     });
   }
 
@@ -2911,7 +2956,7 @@
     UI.nav(rota === '/meta2' ? '/meta' : ['/', '/parados', '/filas', '/meta', '/gabinete', '/repasses'].includes(rota) ? rota : '');
     transicao(rota);
     const telas = {
-      '/': telaInicio, '/parados': telaParados, '/filas': telaFilas, '/meta2': telaMeta2, '/meta': telaMeta, '/gabinete': telaGabinete,
+      '/': telaInicio, '/parados': telaParados, '/fora': telaFora, '/filas': telaFilas, '/meta2': telaMeta2, '/meta': telaMeta, '/gabinete': telaGabinete,
       '/repasses': telaRepasses, '/admin': telaAdmin, '/conta': telaConta, '/tarefas': telaTarefas, '/atendimentos': telaAtendimentos,
       '/ponto-extrato': () => Ponto.telaExtrato(ehAdmin())
     };
