@@ -99,6 +99,15 @@
       async marcarCumprido(numero) {
         ok(await sb.from('cumpridos').insert({ numero }));
       },
+      async listarFilasLimpas() {
+        return ok(await sb.from('filas_limpas').select('*'));
+      },
+      async marcarFilaLimpa(numero) {
+        ok(await sb.from('filas_limpas').insert({ numero }));
+      },
+      async desmarcarFilaLimpa(numero) {
+        ok(await sb.from('filas_limpas').delete().eq('numero', numero));
+      },
       async desmarcarCumprido(numero) {
         ok(await sb.from('cumpridos').delete().eq('numero', numero));
       },
@@ -331,6 +340,17 @@
       },
       async listarImportacoes(limite = 5) { exigeAprovado(); return copia(st.importacoes.slice(0, limite)); },
       async listarCumpridos() { exigeAprovado(); return copia(st.cumpridos); },
+      async listarFilasLimpas() { exigeAprovado(); return copia(st.filasLimpas || []); },
+      async marcarFilaLimpa(numero) {
+        const u = exigeAprovado(); st.filasLimpas = st.filasLimpas || [];
+        if (st.filasLimpas.some((c) => c.numero === numero)) throw new Error('Já marcado por outro servidor.');
+        st.filasLimpas.push({ numero, usuario_id: u.id, limpo_em: agora() }); salvar();
+      },
+      async desmarcarFilaLimpa(numero) {
+        const u = exigeAprovado();
+        st.filasLimpas = (st.filasLimpas || []).filter((c) => !(c.numero === numero && (c.usuario_id === u.id || u.role === 'admin')));
+        salvar();
+      },
       async marcarCumprido(numero) {
         const u = exigeAprovado();
         if (st.cumpridos.some((c) => c.numero === numero)) throw new Error('Já marcado por outro servidor.');

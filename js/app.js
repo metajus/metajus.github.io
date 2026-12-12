@@ -491,6 +491,9 @@
     UI.render('<div class="carregando">Carregando…</div>');
     await carregar('processos', 'filas', 'fora');
     await carregarForaOutras();
+    await carregar('usuarios').catch(() => null);
+    S.limpas = null;
+    try { S.limpas = new Map((await DB.listarFilasLimpas()).map((c) => [c.numero, c])); } catch (e) { S.limpas = null; /* tabela ainda não criada */ }
     if (!estadoFora || donoFora !== S.perfil.id) { estadoFora = estadoForaInicial(); donoFora = S.perfil.id; }
     if (consultaHash().get('limpar') === '1') { estadoFora.limpar = true; estadoFora.faixa = null; estadoFora.motivo = ''; }
     UI.render(`
@@ -519,8 +522,29 @@
     $('#foFaixas').addEventListener('click', (e) => { const b = e.target.closest('.faixa'); if (!b) return; estadoFora.faixa = b.dataset.f === '' ? null : +b.dataset.f; desenharFora(); });
     $('#foMotivos').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.motivo = b.dataset.v; desenharFora(); });
     $('#foSeq').addEventListener('click', () => setTimeout(() => { estadoFora.seqs = UI.lerChipsSeq($('#foSeq')); estadoFora.faixa = null; desenharFora(); }, 0));
+    $('#foLista').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-limpa]'); if (!b || !S.limpas) return;
+      const n = b.dataset.limpa; const ja = S.limpas.get(n);
+      b.disabled = true;
+      try {
+        if (ja) {
+          if (ja.usuario_id !== S.perfil.id && !ehAdmin()) { UI.toast('Só quem marcou (ou o administrador) pode desmarcar.'); b.disabled = false; return; }
+          await DB.desmarcarFilaLimpa(n); S.limpas.delete(n);
+        } else {
+          await DB.marcarFilaLimpa(n); S.limpas.set(n, { numero: n, usuario_id: S.perfil.id, limpo_em: new Date().toISOString() });
+          UI.toast('Marcado: fila limpa.');
+        }
+      } catch (err) { UI.toast(err.message || 'Não foi possível salvar.'); }
+      desenharFora();
+    });
     $('#foLimpar').addEventListener('click', (e) => { if (!e.target.closest('[data-acao="limpar"]')) return; estadoFora.limpar = !estadoFora.limpar; estadoFora.faixa = null; estadoFora.motivo = ''; desenharFora(); });
     desenharFora();
+  }
+  function botaoLimpa(p, l) {
+    const dt = (t) => new Date(t).toLocaleDateString('pt-BR');
+    if (!l) return `<button type="button" class="btn-limpa" data-limpa="${esc(p.numero)}">&#129529; Limpei a fila</button>`;
+    if (l.ainda) return `<button type="button" class="btn-limpa ainda" data-limpa="${esc(p.numero)}" title="Toque para desmarcar">&#9888; Marcada como limpa em ${dt(l.limpo_em)} por ${esc(nomeUsuario(l.usuario_id))}, mas a planilha nova ainda mostra a fila. Confira de novo.</button>`;
+    return `<button type="button" class="btn-limpa on" data-limpa="${esc(p.numero)}" title="Toque para desmarcar">&#10004; Fila limpa · ${esc(nomeUsuario(l.usuario_id))} · ${dt(l.limpo_em)}</button>`;
   }
   function desenharFora() {
     const st = estadoFora;
@@ -532,10 +556,14 @@
       const ms = motivosFora(p, st.local); if (ms.length) todos.push({ p, ms, dobro: filasDoCartorio(p) });
     }
     const emDobro = todos.filter((x) => x.dobro.length).length;
+    const filasAte = S.filas && S.filas.criado_em ? new Date(S.filas.criado_em) : null;
+    // limpa = marcada e a planilha Fluxo e Fila ainda é anterior à marcação; "ainda" = planilha nova ainda mostra a fila em dobro
+    const situacaoLimpa = (p) => { const c = S.limpas && S.limpas.get(p.numero); if (!c) return null; return { ...c, ainda: !!(filasAte && filasAte > new Date(c.limpo_em)) }; };
+    const jaLimpos = todos.filter((x) => x.dobro.length && situacaoLimpa(x.p) && !situacaoLimpa(x.p).ainda).length;
     const quemL = st.local === 'Gabinete' ? 'do gabinete' : 'do cartório';
     $('#foLimpar').innerHTML = emDobro || st.limpar ? `
       <div class="aviso-limpar${st.limpar ? ' on' : ''}">
-        <div><b>&#129529; Fila em dobro: ${emDobro} processo(s)</b>
+        <div><b>&#129529; Fila em dobro: ${emDobro} processo(s)</b>${S.limpas && jaLimpos ? ` <span class="selo-limpo">&#10004; ${jaLimpos} já limpo(s)</span>` : ''}
           <small>Estão numa fila de outro setor <b>e também</b> numa fila ${quemL}. Abra no SAJ e veja se pode tirar da fila ${quemL}.</small></div>
         <button class="btn ${st.limpar ? '' : 'primario'}" data-acao="limpar">${st.limpar ? 'Ver todos' : 'Ver só esses'}</button>
       </div>` : '';
@@ -560,8 +588,9 @@
     IMPRESSOES.fora = () => st.limpar ? ({
       titulo: 'Processos em fila de outro setor e também em fila ' + quem,
       sub: `${st.local}${finTxt}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ''}${st.motivo ? ' · ' + st.motivo : ''} · conferir no SAJ e retirar da fila ${quem} se não for necessária`,
-      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila de outro setor' }, { rot: 'Também na fila ' + quem }],
-      linhas: lista.map(({ p, ms, dobro }) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), textoFora(ms), dobro.join('; ')])
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila de outro setor' }, { rot: 'Também na fila ' + quem }].concat(S.limpas ? [{ rot: 'Limpeza' }] : []),
+      linhas: lista.map(({ p, ms, dobro }) => { const l = situacaoLimpa(p); return [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), textoFora(ms), dobro.join('; ')]
+        .concat(S.limpas ? [l ? (l.ainda ? 'Marcada em ' + new Date(l.limpo_em).toLocaleDateString('pt-BR') + ', mas ainda aparece' : 'Feita por ' + nomeUsuario(l.usuario_id) + ' em ' + new Date(l.limpo_em).toLocaleDateString('pt-BR')) : ''] : []); })
     }) : ({
       titulo: 'Processos parados que não dependem ' + quem,
       sub: `${st.local}${finTxt}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ' · todas as faixas'}${st.motivo ? ' · ' + st.motivo : ''} · situação conforme as filas do SAJ${u && u.criado_em ? ' (Fluxo e Fila de ' + new Date(u.criado_em).toLocaleDateString('pt-BR') + ')' : ''}`,
@@ -581,6 +610,7 @@
         </div>
         <div class="proc-fila">${ic('lista')} ${esc(ms.map((m) => m.fila).filter(Boolean).join(' · '))}</div>
         ${dobro.length ? `<div class="fila-dobro">&#129529; Também na fila ${quem}: <b>${esc(dobro.join(' · '))}</b></div>` : ''}
+        ${dobro.length && S.limpas ? botaoLimpa(p, situacaoLimpa(p)) : ''}
       </div>`).join('') + (lista.length > 300 ? `<div class="dica">Mostrando 300 de ${lista.length}. A impressão traz todos.</div>` : '');
   }
 
