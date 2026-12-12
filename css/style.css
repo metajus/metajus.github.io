@@ -886,11 +886,6 @@ a.aviso-100.mini { justify-content: flex-start; text-decoration: none; color: in
 @media (max-width: 560px) { .aviso-100:not(.mini) { flex-direction: column; align-items: stretch; } }
 a.aviso-100.mini { align-items: flex-start; }
 
-/* Relação: parados que não dependem do cartório */
-.aviso-fora { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin: 10px 0;
-  border-radius: 12px; background: rgba(140,160,200,.10); border: 1px solid rgba(140,160,200,.40); }
-.aviso-fora.on { border-color: rgba(120,170,255,.8); background: rgba(80,130,230,.14); }
-.aviso-fora small { display: block; margin-top: 3px; opacity: .85; }
-.aviso-fora .btn { flex-shrink: 0; }
+/* Tela "Não depende do cartório" */
 .badge.fora { background: rgba(140,160,200,.16); color: #b9c6e4; border: 1px solid rgba(140,160,200,.45); }
-@media (max-width: 560px) { .aviso-fora { flex-direction: column; align-items: stretch; } }
+.modulo.fora .mod-ic { background: linear-gradient(160deg, #6b7a99, #44506b); }
