@@ -464,7 +464,9 @@
   //  É só uma relação à parte: a tela Processos Parados continua com os mesmos números do SAJ.
   const temFinais = () => !!(S.perfil.sequenciais && S.perfil.sequenciais.length);
   let estadoFora = null;
-  const estadoForaInicial = (local) => ({ local: local || 'Cartório', faixa: null, motivo: '', limpar: false, meus: temFinais() && !ehAdmin() });
+  const TODOS_SEQ = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const estadoForaInicial = (local) => ({ local: local || 'Cartório', faixa: null, motivo: '', limpar: false,
+    seqs: temFinais() && !ehAdmin() ? S.perfil.sequenciais.slice() : TODOS_SEQ.slice() });
   // Outras filas (que não são de outro setor) dos processos desta relação — mostram a "fila em dobro"
   async function carregarForaOutras() {
     if (S.foraOutras) return;
@@ -502,7 +504,8 @@
         <div id="foLimpar"></div>
         <div class="cartao filtros">
           <div class="abas" id="foLocal">${['Cartório', 'Gabinete'].map((l) => `<button class="aba${estadoFora.local === l ? ' on' : ''}" data-local="${l}">${l}</button>`).join('')}</div>
-          ${temFinais() ? `<div class="pr-filtro" id="foFinais"></div>` : ''}
+          <div class="rotulo">Sequenciais (finais)</div>
+          ${UI.chipsSeq(estadoFora.seqs, 'foSeq').replace(/<\/div>$/, `<button type="button" class="chip chip-sem${estadoFora.seqs.includes(-1) ? ' on' : ''}" data-v="-1">Sem sequencial</button></div>`)}
           <div class="rotulo">Faixa de dias parados</div>
           <div class="faixas" id="foFaixas"></div>
           <div class="rotulo">Onde está</div>
@@ -512,19 +515,20 @@
         <div id="foResumo" class="resumo-lista"></div>
         <div id="foLista" class="lista"></div>
       </section>`);
-    $('#foLocal').addEventListener('click', (e) => { const b = e.target.closest('.aba'); if (!b) return; estadoFora = { ...estadoForaInicial(b.dataset.local), meus: estadoFora.meus, limpar: estadoFora.limpar }; $$('#foLocal .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharFora(); });
+    $('#foLocal').addEventListener('click', (e) => { const b = e.target.closest('.aba'); if (!b) return; estadoFora = { ...estadoForaInicial(b.dataset.local), seqs: estadoFora.seqs, limpar: estadoFora.limpar }; $$('#foLocal .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharFora(); });
     $('#foFaixas').addEventListener('click', (e) => { const b = e.target.closest('.faixa'); if (!b) return; estadoFora.faixa = b.dataset.f === '' ? null : +b.dataset.f; desenharFora(); });
     $('#foMotivos').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.motivo = b.dataset.v; desenharFora(); });
-    if ($('#foFinais')) $('#foFinais').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.meus = b.dataset.v === 'meus'; estadoFora.faixa = null; desenharFora(); });
+    $('#foSeq').addEventListener('click', () => setTimeout(() => { estadoFora.seqs = UI.lerChipsSeq($('#foSeq')); estadoFora.faixa = null; desenharFora(); }, 0));
     $('#foLimpar').addEventListener('click', (e) => { if (!e.target.closest('[data-acao="limpar"]')) return; estadoFora.limpar = !estadoFora.limpar; estadoFora.faixa = null; estadoFora.motivo = ''; desenharFora(); });
     desenharFora();
   }
   function desenharFora() {
     const st = estadoFora;
     const todos = [];
-    const meusSeq = new Set(S.perfil.sequenciais || []);
+    const selSeq = new Set(st.seqs);
+    const todosSeq = TODOS_SEQ.every((n) => selSeq.has(n));
     for (const p of S.processos) {
-      if (p.local !== st.local || (st.meus && !meusSeq.has(p.sequencial))) continue;
+      if (p.local !== st.local || !selSeq.has(p.sequencial == null ? -1 : p.sequencial)) continue;
       const ms = motivosFora(p, st.local); if (ms.length) todos.push({ p, ms, dobro: filasDoCartorio(p) });
     }
     const emDobro = todos.filter((x) => x.dobro.length).length;
@@ -535,8 +539,6 @@
           <small>Estão numa fila de outro setor <b>e também</b> numa fila ${quemL}. Abra no SAJ e veja se pode tirar da fila ${quemL}.</small></div>
         <button class="btn ${st.limpar ? '' : 'primario'}" data-acao="limpar">${st.limpar ? 'Ver todos' : 'Ver só esses'}</button>
       </div>` : '';
-    if ($('#foFinais')) $('#foFinais').innerHTML = [['meus', 'Só os meus finais (' + UI.listaSeq(S.perfil.sequenciais) + ')'], ['todos', 'Todos os finais']]
-      .map(([v, t]) => `<button type="button" class="chip${(st.meus ? 'meus' : 'todos') === v ? ' on' : ''}" data-v="${v}">${esc(t)}</button>`).join('');
     const base = st.limpar ? todos.filter((x) => x.dobro.length) : todos;
     const motivos = {};
     for (const x of base) for (const m of x.ms) motivos[m.regra.rot] = (motivos[m.regra.rot] || 0) + 1;
@@ -554,7 +556,7 @@
     const lista = porMotivo.filter((x) => st.faixa == null || x.p.faixa === st.faixa)
       .sort((a, b) => b.p.faixa - a.p.faixa || a.p.numero.localeCompare(b.p.numero));
     const quem = quemL;
-    const finTxt = st.meus ? ' · finais ' + UI.listaSeq(S.perfil.sequenciais) : '';
+    const finTxt = todosSeq ? '' : ' · finais ' + (st.seqs.filter((n) => n >= 0).length ? UI.listaSeq(st.seqs.filter((n) => n >= 0)) : '—') + (st.seqs.includes(-1) ? ' e sem sequencial' : '');
     IMPRESSOES.fora = () => st.limpar ? ({
       titulo: 'Processos em fila de outro setor e também em fila ' + quem,
       sub: `${st.local}${finTxt}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ''}${st.motivo ? ' · ' + st.motivo : ''} · conferir no SAJ e retirar da fila ${quem} se não for necessária`,
@@ -567,7 +569,7 @@
       linhas: lista.map(({ p, ms }) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoFora(ms)])
     });
     $('#foResumo').innerHTML = botaoImprimir('fora') + (st.limpar ? ` ${lista.length} processo(s) para conferir e limpar a fila ${quem}` : ` ${lista.length} processo(s) parados que não dependem ${quem}`);
-    if (!lista.length) { $('#foLista').innerHTML = `<div class="vazio">Nenhum processo ${st.limpar ? 'com fila em dobro' : 'parado em fila de outro setor'}${st.meus ? ' nos seus finais' : ''}${S.filas ? '' : ' (importe a planilha Fluxo e Fila)'}.</div>`; return; }
+    if (!lista.length) { $('#foLista').innerHTML = `<div class="vazio">Nenhum processo ${st.limpar ? 'com fila em dobro' : 'parado em fila de outro setor'}${todosSeq ? '' : ' nos finais marcados'}${S.filas ? '' : ' (importe a planilha Fluxo e Fila)'}.</div>`; return; }
     $('#foLista').innerHTML = lista.slice(0, 300).map(({ p, ms, dobro }) => `
       <div class="proc" data-n="${esc(p.numero)}">
         <div class="proc-num">${esc(p.numero)}</div>
