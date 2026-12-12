@@ -887,5 +887,12 @@ a.aviso-100.mini { justify-content: flex-start; text-decoration: none; color: in
 a.aviso-100.mini { align-items: flex-start; }
 
 /* Tela "Não depende do cartório" */
+.aviso-limpar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 10px 0;
+  border-radius: 12px; background: rgba(240,180,60,.12); border: 1px solid rgba(240,180,60,.55); }
+.aviso-limpar.on { background: rgba(240,180,60,.22); border-color: rgba(240,180,60,.9); }
+.aviso-limpar small { display: block; margin-top: 4px; opacity: .9; line-height: 1.35; }
+.aviso-limpar .btn { flex-shrink: 0; }
+.fila-dobro { margin-top: 6px; padding: 6px 9px; border-radius: 8px; font-size: .88em; background: rgba(240,180,60,.14); border-left: 3px solid #f0b43c; }
+@media (max-width: 560px) { .aviso-limpar { flex-direction: column; align-items: stretch; } }
 .badge.fora { background: rgba(140,160,200,.16); color: #b9c6e4; border: 1px solid rgba(140,160,200,.45); }
 .modulo.fora .mod-ic { background: linear-gradient(160deg, #6b7a99, #44506b); }
