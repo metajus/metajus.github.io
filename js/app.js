@@ -462,20 +462,47 @@
   // ======================= NÃO DEPENDE DO CARTÓRIO =======================
   //  #/fora  processos parados que estão em fila de outro setor (concluso, FUNJURIS, Tribunal…).
   //  É só uma relação à parte: a tela Processos Parados continua com os mesmos números do SAJ.
-  let estadoFora = { local: 'Cartório', faixa: null, motivo: '' };
+  const temFinais = () => !!(S.perfil.sequenciais && S.perfil.sequenciais.length);
+  let estadoFora = null;
+  const estadoForaInicial = (local) => ({ local: local || 'Cartório', faixa: null, motivo: '', limpar: false, meus: temFinais() && !ehAdmin() });
+  // Outras filas (que não são de outro setor) dos processos desta relação — mostram a "fila em dobro"
+  async function carregarForaOutras() {
+    if (S.foraOutras) return;
+    const nums = S.processos.filter((p) => motivosFora(p, p.local).length).map((p) => p.numero);
+    const m = new Map();
+    try {
+      for (const r of await DB.listarFilasDosNumeros(nums)) {
+        if (!r.fila || regraFora(r.fila, r.fluxo)) continue;
+        const a = m.get(r.numero) || []; if (!a.includes(r.fila)) a.push(r.fila); m.set(r.numero, a);
+      }
+    } catch (e) { /* sem a planilha Fluxo e Fila, usa só a fila mais antiga */ }
+    S.foraOutras = m;
+  }
+  function filasDoCartorio(p) {
+    const a = ((S.foraOutras && S.foraOutras.get(p.numero)) || []).slice();
+    if (p.fila && !regraFora(p.fila, p.fluxo) && !a.includes(p.fila)) a.unshift(p.fila);
+    return a;
+  }
+  let donoFora = null;
   async function telaFora() {
     UI.topo('Não depende do cartório', 'Parados em fila de outro setor', true);
     UI.render('<div class="carregando">Carregando…</div>');
     await carregar('processos', 'filas', 'fora');
+    await carregarForaOutras();
+    if (!estadoFora || donoFora !== S.perfil.id) { estadoFora = estadoForaInicial(); donoFora = S.perfil.id; }
+    if (consultaHash().get('limpar') === '1') { estadoFora.limpar = true; estadoFora.faixa = null; estadoFora.motivo = ''; }
     UI.render(`
       <section>
         ${UI.ajuda('fora', 'Para que serve esta tela', [
           'Aqui ficam os processos que aparecem como <b>parados</b> no SAJ Insights, mas estão numa fila de <b>outro setor</b>: concluso com o magistrado, FUNJURIS/custas, Tribunal, precatório ou suspenso por decisão.',
           'A tela <b>Processos Parados</b> continua igual ao SAJ. Esta é só uma <b>relação à parte</b>, para explicar esses casos.',
+          'Muitos estão <b>também</b> numa fila do cartório (ex.: "Ag. Análise do Cartório"). É por isso que contam como parados no cartório. Toque em <b>Ver só esses</b>, abra cada um no SAJ e, se não precisar, tire da fila do cartório.',
           'Use o botão <b>Imprimir</b> para entregar a relação à Corregedoria ou à chefia, com a coluna "Onde está".'
         ])}
+        <div id="foLimpar"></div>
         <div class="cartao filtros">
           <div class="abas" id="foLocal">${['Cartório', 'Gabinete'].map((l) => `<button class="aba${estadoFora.local === l ? ' on' : ''}" data-local="${l}">${l}</button>`).join('')}</div>
+          ${temFinais() ? `<div class="pr-filtro" id="foFinais"></div>` : ''}
           <div class="rotulo">Faixa de dias parados</div>
           <div class="faixas" id="foFaixas"></div>
           <div class="rotulo">Onde está</div>
@@ -485,19 +512,36 @@
         <div id="foResumo" class="resumo-lista"></div>
         <div id="foLista" class="lista"></div>
       </section>`);
-    $('#foLocal').addEventListener('click', (e) => { const b = e.target.closest('.aba'); if (!b) return; estadoFora = { local: b.dataset.local, faixa: null, motivo: '' }; $$('#foLocal .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharFora(); });
+    $('#foLocal').addEventListener('click', (e) => { const b = e.target.closest('.aba'); if (!b) return; estadoFora = { ...estadoForaInicial(b.dataset.local), meus: estadoFora.meus, limpar: estadoFora.limpar }; $$('#foLocal .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharFora(); });
     $('#foFaixas').addEventListener('click', (e) => { const b = e.target.closest('.faixa'); if (!b) return; estadoFora.faixa = b.dataset.f === '' ? null : +b.dataset.f; desenharFora(); });
     $('#foMotivos').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.motivo = b.dataset.v; desenharFora(); });
+    if ($('#foFinais')) $('#foFinais').addEventListener('click', (e) => { const b = e.target.closest('.chip'); if (!b) return; estadoFora.meus = b.dataset.v === 'meus'; estadoFora.faixa = null; desenharFora(); });
+    $('#foLimpar').addEventListener('click', (e) => { if (!e.target.closest('[data-acao="limpar"]')) return; estadoFora.limpar = !estadoFora.limpar; estadoFora.faixa = null; estadoFora.motivo = ''; desenharFora(); });
     desenharFora();
   }
   function desenharFora() {
     const st = estadoFora;
     const todos = [];
-    for (const p of S.processos) { if (p.local !== st.local) continue; const ms = motivosFora(p, st.local); if (ms.length) todos.push({ p, ms }); }
+    const meusSeq = new Set(S.perfil.sequenciais || []);
+    for (const p of S.processos) {
+      if (p.local !== st.local || (st.meus && !meusSeq.has(p.sequencial))) continue;
+      const ms = motivosFora(p, st.local); if (ms.length) todos.push({ p, ms, dobro: filasDoCartorio(p) });
+    }
+    const emDobro = todos.filter((x) => x.dobro.length).length;
+    const quemL = st.local === 'Gabinete' ? 'do gabinete' : 'do cartório';
+    $('#foLimpar').innerHTML = emDobro || st.limpar ? `
+      <div class="aviso-limpar${st.limpar ? ' on' : ''}">
+        <div><b>&#129529; Fila em dobro: ${emDobro} processo(s)</b>
+          <small>Estão numa fila de outro setor <b>e também</b> numa fila ${quemL}. Abra no SAJ e veja se pode tirar da fila ${quemL}.</small></div>
+        <button class="btn ${st.limpar ? '' : 'primario'}" data-acao="limpar">${st.limpar ? 'Ver todos' : 'Ver só esses'}</button>
+      </div>` : '';
+    if ($('#foFinais')) $('#foFinais').innerHTML = [['meus', 'Só os meus finais (' + UI.listaSeq(S.perfil.sequenciais) + ')'], ['todos', 'Todos os finais']]
+      .map(([v, t]) => `<button type="button" class="chip${(st.meus ? 'meus' : 'todos') === v ? ' on' : ''}" data-v="${v}">${esc(t)}</button>`).join('');
+    const base = st.limpar ? todos.filter((x) => x.dobro.length) : todos;
     const motivos = {};
-    for (const x of todos) for (const m of x.ms) motivos[m.regra.rot] = (motivos[m.regra.rot] || 0) + 1;
+    for (const x of base) for (const m of x.ms) motivos[m.regra.rot] = (motivos[m.regra.rot] || 0) + 1;
     if (st.motivo && !motivos[st.motivo]) st.motivo = '';
-    const porMotivo = todos.filter((x) => !st.motivo || x.ms.some((m) => m.regra.rot === st.motivo));
+    const porMotivo = base.filter((x) => !st.motivo || x.ms.some((m) => m.regra.rot === st.motivo));
     const cont = {};
     for (const x of porMotivo) cont[x.p.faixa] = (cont[x.p.faixa] || 0) + 1;
     const faixas = Object.keys(cont).map(Number).sort((a, b) => b - a);
@@ -509,16 +553,22 @@
     $('#foFonte').innerHTML = u && u.criado_em ? `Situação conforme a planilha <b>Fluxo e Fila</b> importada em ${new Date(u.criado_em).toLocaleDateString('pt-BR')}. Importe-a no mesmo dia da planilha de parados.` : 'Importe a planilha <b>Fluxo e Fila</b> para o app reconhecer todas as filas de cada processo.';
     const lista = porMotivo.filter((x) => st.faixa == null || x.p.faixa === st.faixa)
       .sort((a, b) => b.p.faixa - a.p.faixa || a.p.numero.localeCompare(b.p.numero));
-    const quem = st.local === 'Gabinete' ? 'do gabinete' : 'do cartório';
-    IMPRESSOES.fora = () => ({
+    const quem = quemL;
+    const finTxt = st.meus ? ' · finais ' + UI.listaSeq(S.perfil.sequenciais) : '';
+    IMPRESSOES.fora = () => st.limpar ? ({
+      titulo: 'Processos em fila de outro setor e também em fila ' + quem,
+      sub: `${st.local}${finTxt}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ''}${st.motivo ? ' · ' + st.motivo : ''} · conferir no SAJ e retirar da fila ${quem} se não for necessária`,
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila de outro setor' }, { rot: 'Também na fila ' + quem }],
+      linhas: lista.map(({ p, ms, dobro }) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), textoFora(ms), dobro.join('; ')])
+    }) : ({
       titulo: 'Processos parados que não dependem ' + quem,
-      sub: `${st.local}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ' · todas as faixas'}${st.motivo ? ' · ' + st.motivo : ''} · situação conforme as filas do SAJ${u && u.criado_em ? ' (Fluxo e Fila de ' + new Date(u.criado_em).toLocaleDateString('pt-BR') + ')' : ''}`,
+      sub: `${st.local}${finTxt}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) : ' · todas as faixas'}${st.motivo ? ' · ' + st.motivo : ''} · situação conforme as filas do SAJ${u && u.criado_em ? ' (Fluxo e Fila de ' + new Date(u.criado_em).toLocaleDateString('pt-BR') + ')' : ''}`,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Onde está' }],
       linhas: lista.map(({ p, ms }) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoFora(ms)])
     });
-    $('#foResumo').innerHTML = botaoImprimir('fora') + ` ${lista.length} processo(s) parados que não dependem ${quem}`;
-    if (!todos.length) { $('#foLista').innerHTML = `<div class="vazio">Nenhum processo parado em fila de outro setor${S.filas ? '' : ' (importe a planilha Fluxo e Fila)'}.</div>`; return; }
-    $('#foLista').innerHTML = lista.slice(0, 300).map(({ p, ms }) => `
+    $('#foResumo').innerHTML = botaoImprimir('fora') + (st.limpar ? ` ${lista.length} processo(s) para conferir e limpar a fila ${quem}` : ` ${lista.length} processo(s) parados que não dependem ${quem}`);
+    if (!lista.length) { $('#foLista').innerHTML = `<div class="vazio">Nenhum processo ${st.limpar ? 'com fila em dobro' : 'parado em fila de outro setor'}${st.meus ? ' nos seus finais' : ''}${S.filas ? '' : ' (importe a planilha Fluxo e Fila)'}.</div>`; return; }
+    $('#foLista').innerHTML = lista.slice(0, 300).map(({ p, ms, dobro }) => `
       <div class="proc" data-n="${esc(p.numero)}">
         <div class="proc-num">${esc(p.numero)}</div>
         <div class="proc-meta">
@@ -528,6 +578,7 @@
           ${p.ultima_mov ? `<span>Últ. mov. ${p.ultima_mov.split('-').reverse().join('/')}</span>` : ''}
         </div>
         <div class="proc-fila">${ic('lista')} ${esc(ms.map((m) => m.fila).filter(Boolean).join(' · '))}</div>
+        ${dobro.length ? `<div class="fila-dobro">&#129529; Também na fila ${quem}: <b>${esc(dobro.join(' · '))}</b></div>` : ''}
       </div>`).join('') + (lista.length > 300 ? `<div class="dica">Mostrando 300 de ${lista.length}. A impressão traz todos.</div>` : '');
   }
 
@@ -2321,7 +2372,7 @@
         <button class="btn primario">${ic('check')} Substituir base atual por esta</button>
       </div>`;
     $('.btn.primario', alvo).addEventListener('click', (ev) => UI.ocupado(ev.currentTarget, async () => {
-      const n = await DB.substituirAcervo(res.itens, r); S.foraFila = null;
+      const n = await DB.substituirAcervo(res.itens, r); S.foraFila = null; S.foraOutras = null;
       UI.toast(`Base atualizada: ${n} processos.`, 'ok'); depois();
     }));
   }
@@ -2340,7 +2391,7 @@
     $('.btn.primario', alvo).addEventListener('click', (ev) => UI.ocupado(ev.currentTarget, async () => {
       const bt = ev.currentTarget;
       await DB.salvarFilasProcessos(r.itens, r.agregado, r.total, r.referencia, (k, n) => { bt.lastChild.textContent = ` Gravando ${k}/${n}…`; });
-      estadoFilas.cache = {}; S.prior = null; S.foraFila = null;
+      estadoFilas.cache = {}; S.prior = null; S.foraFila = null; S.foraOutras = null;
       UI.toast('Filas e processos atualizados.', 'ok'); depois();
     }));
   }

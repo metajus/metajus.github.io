@@ -153,6 +153,15 @@
         }
         return out;
       },
+      // Todas as filas de alguns processos (planilha Fluxo e Fila)
+      async listarFilasDosNumeros(numeros) {
+        const out = [];
+        for (let i = 0; i < numeros.length; i += 150) {
+          const r = ok(await sb.from('fila_processos').select('numero,fila,fluxo').in('numero', numeros.slice(i, i + 150)).limit(5000));
+          out.push(...r);
+        }
+        return out;
+      },
       // Processos de prioridade (MPU e Saúde), pela classe/assunto da planilha Fluxo e Fila
       async listarPrioridades() {
         const out = [];
@@ -356,6 +365,7 @@
         return itens.length;
       },
       async filasDosNumeros(nums) { exigeAprovado(); return copia((st.filaProc || []).filter((x) => nums.includes(x.numero))); },
+      async listarFilasDosNumeros(numeros) { exigeAprovado(); const n = new Set(numeros); return copia((st.filaProc || []).filter((x) => n.has(x.numero))); },
       async listarFilaProcessos(filas) { exigeAprovado(); return copia((st.filaProc || []).filter((x) => filas.includes(x.fila))).sort((a, b) => String(a.entrada).localeCompare(String(b.entrada))); },
       async listarPrioridades() { exigeAprovado(); return copia((st.filaProc || []).filter((x) => /protetiva|sa[úu]de|medicament|hospitalar|home\s*care/i.test((x.classe || '') + ' ' + (x.assunto || ''))).map((x) => ({ numero: x.numero, classe: x.classe, assunto: x.assunto }))); },
       async ultimaFila() { exigeAprovado(); return st.filas ? copia(st.filas) : null; },
