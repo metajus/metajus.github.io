@@ -242,7 +242,6 @@
     const porFaixa = {};
     for (const p of pendentesCart) porFaixa[p.faixa] = (porFaixa[p.faixa] || 0) + 1;
     const chegam100 = pendentesCart.filter((p) => quandoFaz100(p)).length;
-    const foraCart = S.processos.filter((p) => p.local === 'Cartório' && motivosFora(p, 'Cartório').length).length;
     const faixasDesc = [...cfg.FAIXAS].reverse();
 
     const hora = new Date().getHours();
@@ -262,7 +261,7 @@
 
         <nav class="grade-modulos">
           <a class="modulo" href="#/parados"><span class="mod-ic">${ic('relogio')}</span><b>Processos Parados</b><small>Sua lista por faixa de dias</small>${pendentesCart.length ? `<span class="contador">${pendentesCart.length}</span>` : ''}</a>
-          <a class="modulo fora" href="#/fora"><span class="mod-ic">${ic('cadeado')}</span><b>Não depende do cartório</b><small>${foraCart ? `${foraCart} parado(s) em fila de outro setor · relação para a Corregedoria` : 'Conclusos, FUNJURIS, Tribunal… relação para a Corregedoria'}</small></a>
+          <a class="modulo fora" href="#/fora"><span class="mod-ic">${ic('vassoura')}</span><b>Limpeza de Filas</b><small>Tire da fila do cartório os processos que já estão com outro setor</small></a>
           <a class="modulo" href="#/filas"><span class="mod-ic">${ic('lista')}</span><b>Filas de Cumprimento</b><small>Onde os processos estão parados no SAJ</small></a>
           <a class="modulo" href="#/meta"><span class="mod-ic">${ic('grafico')}</span><b>Painel e Meta</b><small>Gráficos da meta, evolução e acervo</small></a>
           <a class="modulo m2" href="#/meta2"><span class="mod-ic">${ic('alvo')}</span><b>Meta 2 · CNJ</b><small>${m2c ? `${Graficos.fmt(Math.round(m2c.pct * 10) / 10)}% · ${m2c.saldo} antigos pendentes` : 'Processos mais antigos'}</small>${m2meus ? `<span class="contador">${m2meus}</span>` : ''}</a>
@@ -465,7 +464,7 @@
   const temFinais = () => !!(S.perfil.sequenciais && S.perfil.sequenciais.length);
   let estadoFora = null;
   const TODOS_SEQ = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-  const estadoForaInicial = (local) => ({ local: local || 'Cartório', faixa: null, motivo: '', limpar: false,
+  const estadoForaInicial = (local) => ({ local: local || 'Cartório', faixa: null, motivo: '', limpar: true,
     seqs: temFinais() && !ehAdmin() ? S.perfil.sequenciais.slice() : TODOS_SEQ.slice() });
   // Outras filas (que não são de outro setor) dos processos desta relação — mostram a "fila em dobro"
   async function carregarForaOutras() {
@@ -487,7 +486,7 @@
   }
   let donoFora = null;
   async function telaFora() {
-    UI.topo('Não depende do cartório', 'Parados em fila de outro setor', true);
+    UI.topo('Limpeza de Filas', 'Processos em fila do cartório e de outro setor', true);
     UI.render('<div class="carregando">Carregando…</div>');
     await carregar('processos', 'filas', 'fora');
     await carregarForaOutras();
@@ -498,11 +497,11 @@
     if (consultaHash().get('limpar') === '1') { estadoFora.limpar = true; estadoFora.faixa = null; estadoFora.motivo = ''; }
     UI.render(`
       <section>
-        ${UI.ajuda('fora', 'Para que serve esta tela', [
-          'Aqui ficam os processos que aparecem como <b>parados</b> no SAJ Insights, mas estão numa fila de <b>outro setor</b>: concluso com o magistrado, FUNJURIS/custas, Tribunal, precatório ou suspenso por decisão.',
-          'A tela <b>Processos Parados</b> continua igual ao SAJ. Esta é só uma <b>relação à parte</b>, para explicar esses casos.',
-          'Muitos estão <b>também</b> numa fila do cartório (ex.: "Ag. Análise do Cartório"). É por isso que contam como parados no cartório. Toque em <b>Ver só esses</b>, abra cada um no SAJ e, se não precisar, tire da fila do cartório.',
-          'Use o botão <b>Imprimir</b> para entregar a relação à Corregedoria ou à chefia, com a coluna "Onde está".'
+        ${UI.ajuda('limpeza', 'Para que serve esta área', [
+          'Aqui estão processos que já estão com <b>outro setor</b> (concluso com o magistrado, FUNJURIS, Tribunal, precatório, suspenso), mas <b>continuam também numa fila do cartório</b>. Por isso aparecem como parados no cartório.',
+          '<b>O que fazer:</b> abra o processo no SAJ, veja se ele precisa mesmo estar na fila do cartório e, se não precisar, tire-o dessa fila. Depois toque em <b>Limpei a fila</b> (fica verde).',
+          'Na próxima atualização da planilha, os processos limpos saem da lista de parados. Os que <b>não der para tirar</b> continuam aqui: o chefe imprime a relação e encaminha à equipe técnica do Tribunal.',
+          'A tela <b>Processos Parados</b> continua igual ao SAJ. Em <b>Ver todos</b> fica a relação completa (com a coluna "Onde está") para a Corregedoria.'
         ])}
         <div id="foLimpar"></div>
         <div class="cartao filtros">
