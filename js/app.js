@@ -19,7 +19,43 @@
     perfil: null, usuarios: [], processos: [], cumpridos: [], importacoes: [],
     comandos: [], repasses: [], meta: null, filas: null, meta2: null, tarefas: null
   };
-  const estadoParadosInicial = () => ({ faixa: null, eAcima: false, local: null, seqs: null, fila: '', busca: '', limite: 200, ocultarCumpridos: false, soMeta2: false });
+  const estadoParadosInicial = () => ({ faixa: null, eAcima: false, local: null, seqs: null, fila: '', busca: '', limite: 200, ocultarCumpridos: false, soMeta2: false, chegando: false, verFora: false });
+  // Processos parados que não dependem do cartório (estão em fila de outro setor), pela fila/fluxo do SAJ
+  const REGRAS_FORA = [
+    { cat: 'funjuris', rot: 'FUNJURIS / custas', re: /funjuris|exigibilidade suspensa/i },
+    { cat: 'tribunal', rot: 'No Tribunal / Turma Recursal', re: /remetidos?\s+ao\s+tribunal|remetidos?\s.*turma recursal/i },
+    { cat: 'contadoria', rot: 'Na Contadoria', re: /(remetid|enviad|ag\.?\s|aguardando).{0,30}contador/i },
+    { cat: 'precatorio', rot: 'Aguardando emissão de precatório (TJ)', re: /emiss[ãa]o\s+de\s+precat[óo]rio/i },
+    { cat: 'suspenso', rot: 'Suspenso / sobrestado por decisão', re: /processos\s+suspensos|sobrestad/i },
+    { cat: 'concluso', rot: 'Concluso com o magistrado', re: /^\s*\d+\s*-\s*concluso/i, soCartorio: true }
+  ];
+  function regraFora(fila, fluxo) {
+    return REGRAS_FORA.find((r) => r.re.test(fila || '') || (r.cat === 'funjuris' && r.re.test(fluxo || ''))) || null;
+  }
+  // [{ regra, fila }] pela fila mais antiga e por todas as filas da planilha Fluxo e Fila
+  function motivosFora(p, local) {
+    const out = [];
+    const add = (r, fila) => { if (r && !(r.soCartorio && local !== 'Cartório') && !out.some((x) => x.regra === r)) out.push({ regra: r, fila }); };
+    add(regraFora(p.fila, p.fluxo), p.fila);
+    for (const x of (S.foraFila && S.foraFila.get(p.numero)) || []) add(regraFora(x.fila, x.fluxo), x.fila);
+    return out;
+  }
+  const textoFora = (ms) => ms.map((m) => m.regra.rot + (m.fila ? ' (' + m.fila + ')' : '')).join('; ');
+
+  // Processos que vão completar 100 dias parados em breve (pela data da última movimentação do SAJ)
+  const LIMITE_100 = 100, JANELA_100 = 7;
+  function quandoFaz100(p) {
+    if (!p.ultima_mov || p.faixa >= LIMITE_100) return null;
+    const [a, m, d] = p.ultima_mov.split('-').map(Number);
+    if (!a || !m || !d) return null;
+    const alvo = new Date(a, m - 1, d + LIMITE_100);
+    const hj = new Date(); hj.setHours(0, 0, 0, 0);
+    const falta = Math.round((alvo - hj) / 86400000);
+    return falta >= 0 && falta <= JANELA_100 ? { data: alvo, falta } : null;
+  }
+  const quandoFazData = (t) => { const dt = new Date(t); const hj = new Date(); hj.setHours(0, 0, 0, 0); return { data: dt, falta: Math.round((dt - hj) / 86400000) }; };
+  const ddmm = (dt) => String(dt.getDate()).padStart(2, '0') + '/' + String(dt.getMonth() + 1).padStart(2, '0');
+  const textoFaz100 = (q) => q.falta === 0 ? 'hoje' : q.falta === 1 ? 'amanhã' : 'em ' + ddmm(q.data);
   let estadoParados = estadoParadosInicial();
   let donoEstado = null; // filtros são zerados quando outro usuário entra no aparelho
 
@@ -45,6 +81,18 @@
       filas: () => DB.ultimaFila().then((v) => (S.filas = v)),
       meta2: () => DB.ultimaMetaCNJ(2).then((v) => { S.meta2 = v; m2Cache = null; }).catch(() => (S.meta2 = null)),
       tarefas: () => DB.listarListasTarefas().then((v) => (S.tarefas = v)).catch(() => (S.tarefas = null)),
+      fora: () => (S.foraFila ? Promise.resolve() : (async () => {
+        const m = new Map();
+        try {
+          const u = await DB.ultimaFila();
+          const nomes = [...new Set(((u && u.itens) || []).filter((x) => regraFora(x.fila, x.fluxo)).map((x) => x.fila))];
+          if (nomes.length) for (const r of await DB.listarFilaProcessos(nomes)) {
+            if (!regraFora(r.fila, r.fluxo)) continue;
+            const a = m.get(r.numero) || []; a.push({ fila: r.fila, fluxo: r.fluxo }); m.set(r.numero, a);
+          }
+        } catch (e) { /* sem a planilha Fluxo e Fila, usa só a fila mais antiga */ }
+        S.foraFila = m;
+      })()),
       prioridades: () => (S.prior ? Promise.resolve() : DB.listarPrioridades().then((v) => {
         S.prior = new Map();
         for (const x of v) { const t = tipoPrioridade(x.classe, x.assunto); if (t) S.prior.set(x.numero, t); }
@@ -172,7 +220,7 @@
   async function telaInicio() {
     UI.topo('MetaJus', S.perfil.nome.split(' ')[0] + ' · ' + S.perfil.setor);
     UI.render('<div class="carregando">Carregando painel…</div>');
-    await carregar('processos', 'cumpridos', 'meta', 'comandos', 'repasses', 'importacoes', 'usuarios', 'meta2', 'tarefas');
+    await carregar('processos', 'cumpridos', 'meta', 'comandos', 'repasses', 'importacoes', 'usuarios', 'meta2', 'tarefas', 'fora');
     if (S.pontoSt === undefined) { try { S.pontoSt = await DB.pontoMeuStatus(); } catch (_) { S.pontoSt = null; } }
     const tar = minhasTarefas(S.tarefas);
     const m2c = calcMeta2(S.meta2);
@@ -181,7 +229,7 @@
     const meus = meusProcessos();
     const cumpridosSet = new Set(S.cumpridos.map((c) => c.numero));
     const meusCart = meus.filter((p) => p.local === 'Cartório');
-    const pendentesCart = meusCart.filter((p) => !cumpridosSet.has(p.numero));
+    const pendentesCart = meusCart.filter((p) => !cumpridosSet.has(p.numero) && !motivosFora(p, 'Cartório').length);
     const meusHoje = S.cumpridos.filter((c) => c.usuario_id === S.perfil.id && hoje(c.cumprido_em)).length;
     const av = avisosParaMim();
     const imp = S.importacoes;
@@ -193,6 +241,7 @@
     }
     const porFaixa = {};
     for (const p of pendentesCart) porFaixa[p.faixa] = (porFaixa[p.faixa] || 0) + 1;
+    const chegam100 = pendentesCart.filter((p) => quandoFaz100(p)).length;
     const faixasDesc = [...cfg.FAIXAS].reverse();
 
     const hora = new Date().getHours();
@@ -233,6 +282,7 @@
           </div>
           ${pendentesCart.length ? `<div class="mini-faixas">${faixasDesc.filter((f) => porFaixa[f]).map((f) =>
             `<a class="badge ${classeFaixa(f)}" href="#/parados?faixa=${f}">${rotuloFaixa(f)}: ${porFaixa[f]}</a>`).join('')}</div>` : ''}
+          ${chegam100 ? `<a class="aviso-100 mini" href="#/parados?chegando=1">&#9203; <span><b>${chegam100}</b> processo(s) seus completam <b>100 dias parados</b> nos próximos 7 dias. Toque para ver e movimentar antes.</span></a>` : ''}
         </div>
 
         ${cartaoTermometro(S.meta, 'Meta de ' + nomeMes(mesAtual()), mesAtual(), true)}
@@ -256,11 +306,15 @@
   async function telaParados() {
     UI.topo('Processos Parados', 'Finais ' + UI.listaSeq(S.perfil.sequenciais), true);
     UI.render('<div class="carregando">Carregando processos…</div>');
-    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades');
+    await carregar('processos', 'cumpridos', 'usuarios', 'meta2', 'prioridades', 'fora');
 
     const q = consultaHash();
     if (q.get('m2') === '1') { estadoParados.soMeta2 = true; estadoParados.faixa = null; }
-    if (q.get('faixa')) { estadoParados.faixa = parseInt(q.get('faixa'), 10); estadoParados.eAcima = false; }
+    if (q.get('faixa')) { estadoParados.faixa = parseInt(q.get('faixa'), 10); estadoParados.eAcima = false; estadoParados.chegando = false; }
+    if (q.get('chegando') === '1') {
+      estadoParados.chegando = true; estadoParados.faixa = null; estadoParados.local = 'Cartório'; estadoParados.fila = '';
+      if (S.perfil.sequenciais && S.perfil.sequenciais.length) estadoParados.seqs = S.perfil.sequenciais.slice();
+    }
     if (q.has('fila')) {
       estadoParados.fila = q.get('fila'); estadoParados.faixa = null;
       estadoParados.local = null; estadoParados.seqs = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -301,6 +355,8 @@
           ${S.prior && S.prior.size ? `<div class="pr-filtro" id="pPrior">${[['', 'Todos'], ['todas', 'Só prioridades'], ['mpu', '&#128737; MPU'], ['saude', '&#10010; Saúde']].map(([v, t]) =>
             `<button type="button" class="chip${(estadoParados.prior || '') === v ? ' on' : ''}" data-v="${v}">${t}</button>`).join('')}</div>` : ''}
         </div>
+        <div id="pFora"></div>
+        <div id="pAviso"></div>
         <div id="pResumo" class="resumo-lista"></div>
         <div id="pLista" class="lista"></div>
       </section>`);
@@ -313,7 +369,7 @@
     });
     $('#faixas').addEventListener('click', (e) => {
       const b = e.target.closest('.faixa'); if (!b) return;
-      estadoParados.faixa = b.dataset.f === '' ? null : parseInt(b.dataset.f, 10); estadoParados.limite = 200; atualizar();
+      estadoParados.faixa = b.dataset.f === '' ? null : parseInt(b.dataset.f, 10); estadoParados.limite = 200; estadoParados.chegando = false; atualizar();
     });
     $('#eAcima').addEventListener('change', (e) => { estadoParados.eAcima = e.target.checked; atualizar(); });
     $('#pSeq').addEventListener('click', () => setTimeout(() => { estadoParados.seqs = UI.lerChipsSeq($('#pSeq')); atualizar(); }, 0));
@@ -327,6 +383,16 @@
       $$('#pPrior .chip').forEach((x) => x.classList.toggle('on', x === b)); atualizar();
     });
     $('#pLista').addEventListener('click', acaoProcesso);
+    $('#pFora').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-acao="fora"]')) return;
+      estadoParados.verFora = !estadoParados.verFora; estadoParados.chegando = false; estadoParados.limite = 200; atualizar();
+      $('#pFora').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    $('#pAviso').addEventListener('click', (e) => {
+      if (!e.target.closest('[data-acao="chegando"]')) return;
+      estadoParados.chegando = !estadoParados.chegando; estadoParados.limite = 200; atualizar();
+      if (estadoParados.chegando) $('#pAviso').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     atualizar();
   }
 
@@ -335,7 +401,21 @@
     const seqs = new Set(st.seqs);
     const cumpridos = new Map(S.cumpridos.map((c) => [c.numero, c]));
     const m2 = m2Mapa();
-    const base0 = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
+    const baseTodos = S.processos.filter((p) => p.local === st.local && seqs.has(p.sequencial == null ? -1 : p.sequencial) && (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
+    // Separa os que estão em fila de outro setor (FUNJURIS, Tribunal, concluso etc.): não dependem do cartório
+    const fora = new Map();
+    for (const p of baseTodos) { const ms = motivosFora(p, st.local); if (ms.length) fora.set(p.numero, ms); }
+    if (!fora.size) st.verFora = false;
+    const base0 = baseTodos.filter((p) => st.verFora ? fora.has(p.numero) : !fora.has(p.numero));
+    const porMotivo = {};
+    for (const ms of fora.values()) for (const m of ms) porMotivo[m.regra.rot] = (porMotivo[m.regra.rot] || 0) + 1;
+    $('#pFora').innerHTML = fora.size ? `
+      <div class="aviso-fora${st.verFora ? ' on' : ''}">
+        <div>&#128274; <b>${fora.size}</b> processo(s) parados <b>não dependem ${st.local === 'Gabinete' ? 'do gabinete' : 'do cartório'}</b> (estão em fila de outro setor) e ficam fora da lista de trabalho.
+          <small>${Object.entries(porMotivo).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)}: <b>${v}</b>`).join(' · ')}</small>
+          ${st.verFora ? '<small>Use o botão <b>Imprimir</b> abaixo para entregar esta relação à Corregedoria.</small>' : ''}</div>
+        <button class="btn mini ${st.verFora ? 'secundario' : 'primario'}" data-acao="fora">${st.verFora ? 'Voltar à lista de trabalho' : 'Ver relação'}</button>
+      </div>` : '';
     // Fila: opções com contagem (dentro do local e finais escolhidos)
     const contFila = {};
     for (const p of base0) if (p.fila) contFila[p.fila] = (contFila[p.fila] || 0) + 1;
@@ -353,19 +433,42 @@
       `<button class="faixa${st.faixa == null ? ' on' : ''}" data-f=""><b>${base.filter((p) => !cumpridos.has(p.numero)).length}</b><small>Todas</small></button>` +
       faixasExist.map((f) => `<button class="faixa ${classeFaixa(f)}${st.faixa === f ? ' on' : ''}" data-f="${f}"><b>${cont[f] || 0}</b><small>${rotuloFaixa(f)}</small></button>`).join('');
 
+    // Aviso: os que completam 100 dias nos próximos dias (dentro dos filtros escolhidos)
+    const q100 = new Map();
+    if (!st.verFora) for (const p of base) { if (cumpridos.has(p.numero)) continue; const q = quandoFaz100(p); if (q) q100.set(p.numero, q); }
+    if (!q100.size) st.chegando = false;
+    const porDia = {};
+    for (const q of q100.values()) { const k = q.data.getTime(); porDia[k] = (porDia[k] || 0) + 1; }
+    const dias100 = Object.keys(porDia).map(Number).sort((a, b) => a - b)
+      .map((k) => `${textoFaz100(quandoFazData(k))}: <b>${porDia[k]}</b>`).join(' · ');
+    $('#pAviso').innerHTML = q100.size ? `
+      <div class="aviso-100">
+        <div>&#9203; <b>${q100.size}</b> processo(s) destes filtros completam <b>100 dias parados</b> nos próximos 7 dias.
+          <small>${dias100}</small>
+          <small>Movimente antes para que não entrem na faixa vermelha.</small></div>
+        <button class="btn mini ${st.chegando ? 'secundario' : 'primario'}" data-acao="chegando">${st.chegando ? 'Voltar à lista completa' : 'Ver só esses'}</button>
+      </div>` : '';
+    if (st.chegando) $$('#faixas .faixa').forEach((b) => b.classList.remove('on'));
+
     const digitos = st.busca.replace(/\D/g, '');
     let lista = base.filter((p) =>
-      (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa)) &&
+      (st.chegando ? q100.has(p.numero) : (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa))) &&
       (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
       (!st.ocultarCumpridos || !cumpridos.has(p.numero)));
     lista.sort((a, b) => (pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero))) || (m2.has(b.numero) - m2.has(a.numero)) || b.faixa - a.faixa || a.numero.localeCompare(b.numero));
+    if (st.chegando) lista.sort((a, b) => (q100.get(a.numero).falta - q100.get(b.numero).falta) || a.numero.localeCompare(b.numero));
 
     const feitos = lista.filter((p) => cumpridos.has(p.numero)).length;
-    IMPRESSOES.parados = () => ({
+    IMPRESSOES.parados = () => st.verFora ? ({
+      titulo: 'Processos parados que não dependem ' + (st.local === 'Gabinete' ? 'do gabinete' : 'do cartório'),
+      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''} · situação conforme as filas do SAJ (relatório Fluxo e Fila)`,
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Onde está' }],
+      linhas: lista.map((p) => [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoFora(fora.get(p.numero) || [])])
+    }) : ({
       titulo: 'Processos parados' + (st.fila ? ' — ' + st.fila : ''),
-      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''}${st.soMeta2 ? ' · só Meta 2' : ''}${st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : ''}`,
+      sub: `${st.local} · finais ${UI.listaSeq(st.seqs.filter((x) => x >= 0))}${st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ''}${st.soMeta2 ? ' · só Meta 2' : ''}${st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : ''}${st.chegando ? ' · completam 100 dias nos próximos 7 dias' : ''}`,
       colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Fila' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
-      linhas: lista.map((p) => { const c = cumpridos.get(p.numero); return [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.fila || '', p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')]; })
+      linhas: lista.map((p) => { const c = cumpridos.get(p.numero); return [p.numero, p.sequencial == null ? '—' : p.sequencial, (p.faixa_texto || rotuloFaixa(p.faixa)) + (q100.has(p.numero) ? ' (faz 100 dias ' + textoFaz100(q100.get(p.numero)) + ')' : ''), p.fila || '', p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')]; })
     });
     $('#pResumo').innerHTML = botaoImprimir('parados') + ' ' + `${lista.length} processo(s) · ${feitos} cumprido(s)` +
       (lista.length ? ` <span class="barra fina"><span style="width:${Math.round(feitos / lista.length * 100)}%"></span></span>` : '');
@@ -387,6 +490,8 @@
         <div class="proc-meta">
           ${seloPrior(prioridadeDe(p.numero))}
           <span class="badge ${classeFaixa(p.faixa)}">${esc(p.faixa_texto || rotuloFaixa(p.faixa))}</span>
+          ${S.foraFila && motivosFora(p, p.local).length ? `<span class="badge fora" title="${esc(textoFora(motivosFora(p, p.local)))}">&#128274; ${esc(motivosFora(p, p.local).map((m) => m.regra.rot).join(' · '))}</span>` : ''}
+          ${!c && quandoFaz100(p) ? `<span class="badge b100" title="Completa 100 dias sem movimentação">&#9203; faz 100 dias ${textoFaz100(quandoFaz100(p))}</span>` : ''}
           ${m2Mapa().has(p.numero) ? `<span class="badge m2" title="Meta 2 CNJ: processo antigo pendente de julgamento">Meta 2 · ${m2Mapa().get(p.numero).ano}</span>` : ''}
           <span>Seq. ${p.sequencial == null ? 'sem' : p.sequencial}</span>
           ${p.local ? `<span>${esc(p.local)}</span>` : ''}
@@ -1346,8 +1451,11 @@
     const m2 = m2Mapa();
     const digitos = (st.busca || '').replace(/\D/g, '');
     // Mesmos filtros da tela: local, faixa (e acima), busca e Meta 2
+    // Fora do alcance (relação para a Corregedoria) e "faz 100 dias" seguem o que está na tela
+    const foraDe = (p) => motivosFora(p, st.local);
     const base = S.processos.filter((p) => p.local === st.local &&
-      (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa)) &&
+      (st.verFora ? foraDe(p).length > 0 : foraDe(p).length === 0) &&
+      (st.chegando ? (!cumpridos.has(p.numero) && !!quandoFaz100(p)) : (st.faixa == null || (st.eAcima ? p.faixa >= st.faixa : p.faixa === st.faixa))) &&
       (!digitos || p.numero.replace(/\D/g, '').includes(digitos)) &&
       (!st.soMeta2 || m2.has(p.numero)) && passaPrior(st.prior, prioridadeDe(p.numero)));
     const cont = new Map();
@@ -1357,17 +1465,19 @@
       const s = new Set(sel);
       return base.filter((p) => s.has(p.fila || '') && (!seqs || seqs.has(p.sequencial == null ? -1 : p.sequencial)) && (!pend || !cumpridos.has(p.numero)));
     };
-    const faixaTxt = st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ' · todas as faixas';
+    const faixaTxt = st.chegando ? ' · completam 100 dias nos próximos 7 dias' : st.faixa != null ? ' · ' + rotuloFaixa(st.faixa) + (st.eAcima ? ' ou mais' : '') : ' · todas as faixas';
+    const titFora = 'Processos parados que não dependem ' + (st.local === 'Gabinete' ? 'do gabinete' : 'do cartório');
     abrirPainelImpressao({
-      titulo: 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.soMeta2 ? ' · só Meta 2' : '') + (st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : '') + ' · prioridades e mais parados primeiro',
+      titulo: st.verFora ? titFora : 'Processos parados', sub: (st.local || 'Sem local') + faixaTxt + (st.verFora ? ' · situação conforme as filas do SAJ' : '') + (st.soMeta2 ? ' · só Meta 2' : '') + (st.prior ? ' · ' + (st.prior === 'todas' ? 'só prioridades' : 'só ' + PRIOR[st.prior].rot) : '') + ' · prioridades e mais parados primeiro',
       filas, filasIniciais: st.fila ? [st.fila] : null, seqsIniciais: st.seqs,
       pendentes: true,
       contar: (sel, seqs, pend) => filtrar(sel, seqs, pend).length,
-      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: 'Situação' }],
+      colunas: [{ rot: 'Processo' }, { rot: 'Seq.' }, { rot: 'Parado há' }, { rot: 'Últ. mov.' }, { rot: st.verFora ? 'Onde está' : 'Situação' }],
       carregar: async (sel, op) => filtrar(sel, null, op && op.pendentes)
         .sort((a, b) => (pesoPrior(prioridadeDe(b.numero)) - pesoPrior(prioridadeDe(a.numero))) || b.faixa - a.faixa || a.numero.localeCompare(b.numero))
         .map((p) => { const c = cumpridos.get(p.numero); return { numero: p.numero, seq: p.sequencial, fila: p.fila,
-          linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, p.faixa_texto || rotuloFaixa(p.faixa), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '', textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
+          linha: [p.numero, p.sequencial == null ? '—' : p.sequencial, (p.faixa_texto || rotuloFaixa(p.faixa)) + (st.chegando && quandoFaz100(p) ? ' (faz 100 dias ' + textoFaz100(quandoFaz100(p)) + ')' : ''), p.ultima_mov ? p.ultima_mov.split('-').reverse().join('/') : '',
+            st.verFora ? textoFora(foraDe(p)) : textoPrior(prioridadeDe(p.numero)) + (m2.has(p.numero) ? 'Meta 2. ' : '') + (c ? 'Cumprido por ' + nomeUsuario(c.usuario_id) : '')] }; })
     });
   }
 
@@ -2166,7 +2276,7 @@
         <button class="btn primario">${ic('check')} Substituir base atual por esta</button>
       </div>`;
     $('.btn.primario', alvo).addEventListener('click', (ev) => UI.ocupado(ev.currentTarget, async () => {
-      const n = await DB.substituirAcervo(res.itens, r);
+      const n = await DB.substituirAcervo(res.itens, r); S.foraFila = null;
       UI.toast(`Base atualizada: ${n} processos.`, 'ok'); depois();
     }));
   }
@@ -2185,7 +2295,7 @@
     $('.btn.primario', alvo).addEventListener('click', (ev) => UI.ocupado(ev.currentTarget, async () => {
       const bt = ev.currentTarget;
       await DB.salvarFilasProcessos(r.itens, r.agregado, r.total, r.referencia, (k, n) => { bt.lastChild.textContent = ` Gravando ${k}/${n}…`; });
-      estadoFilas.cache = {}; S.prior = null;
+      estadoFilas.cache = {}; S.prior = null; S.foraFila = null;
       UI.toast('Filas e processos atualizados.', 'ok'); depois();
     }));
   }
