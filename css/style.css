@@ -875,3 +875,22 @@ body.com-camera { overflow: hidden; }
 /* Criar acesso sem e-mail (administração) */
 .grade2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 @media (max-width: 560px) { .grade2 { grid-template-columns: 1fr; } }
+
+/* Aviso: processos que vão completar 100 dias parados */
+.aviso-100 { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin: 10px 0;
+  border-radius: 12px; background: rgba(255,179,107,.10); border: 1px solid rgba(255,179,107,.45); }
+.aviso-100 small { display: block; margin-top: 3px; opacity: .85; }
+.aviso-100 .btn { flex-shrink: 0; }
+a.aviso-100.mini { justify-content: flex-start; text-decoration: none; color: inherit; font-size: .92em; }
+.badge.b100 { background: rgba(255,179,107,.16); color: #ffb36b; border: 1px solid rgba(255,179,107,.5); }
+@media (max-width: 560px) { .aviso-100:not(.mini) { flex-direction: column; align-items: stretch; } }
+a.aviso-100.mini { align-items: flex-start; }
+
+/* Relação: parados que não dependem do cartório */
+.aviso-fora { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin: 10px 0;
+  border-radius: 12px; background: rgba(140,160,200,.10); border: 1px solid rgba(140,160,200,.40); }
+.aviso-fora.on { border-color: rgba(120,170,255,.8); background: rgba(80,130,230,.14); }
+.aviso-fora small { display: block; margin-top: 3px; opacity: .85; }
+.aviso-fora .btn { flex-shrink: 0; }
+.badge.fora { background: rgba(140,160,200,.16); color: #b9c6e4; border: 1px solid rgba(140,160,200,.45); }
+@media (max-width: 560px) { .aviso-fora { flex-direction: column; align-items: stretch; } }
