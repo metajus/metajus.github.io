@@ -893,6 +893,12 @@ a.aviso-100.mini { align-items: flex-start; }
 .aviso-limpar small { display: block; margin-top: 4px; opacity: .9; line-height: 1.35; }
 .aviso-limpar > div { flex: 1; min-width: 0; }
 .aviso-limpar .btn { flex: 0 0 auto; width: auto; padding: 10px 18px; white-space: nowrap; }
+.btn-limpa { margin-top: 8px; padding: 9px 14px; border-radius: 10px; font: inherit; font-size: .9em; font-weight: 600; cursor: pointer;
+  color: #f3d79a; background: rgba(240,180,60,.10); border: 1px dashed rgba(240,180,60,.7); text-align: left; }
+.btn-limpa.on { color: #b9f5cf; background: rgba(40,180,100,.18); border: 1px solid rgba(60,200,120,.75); }
+.btn-limpa.ainda { color: #ffd2a8; background: rgba(240,120,40,.14); border: 1px solid rgba(240,140,60,.75); }
+.btn-limpa:disabled { opacity: .6; }
+.selo-limpo { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; font-size: .8em; color: #b9f5cf; background: rgba(40,180,100,.2); border: 1px solid rgba(60,200,120,.6); }
 .fila-dobro { margin-top: 6px; padding: 6px 9px; border-radius: 8px; font-size: .88em; background: rgba(240,180,60,.14); border-left: 3px solid #f0b43c; }
 @media (max-width: 560px) { .aviso-limpar { flex-direction: column; align-items: stretch; } .aviso-limpar .btn { width: 100%; } }
 .badge.fora { background: rgba(140,160,200,.16); color: #b9c6e4; border: 1px solid rgba(140,160,200,.45); }
