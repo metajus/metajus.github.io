@@ -1511,11 +1511,20 @@
         let rows;
         try { rows = await cfg.carregar([...sel], { pendentes: !!($('#piPend', fundo) || {}).checked }); }
         catch (err) { UI.toast(err.message || String(err), 'erro'); b.disabled = false; b.innerHTML = `${ic('imprimir')} Imprimir`; return; }
+        const semFinal = seqs.has(-1) ? [] : rows.filter((r) => r.seq == null);
         rows = rows.filter((r) => seqs.has(r.seq == null ? -1 : r.seq));
         b.disabled = false; b.innerHTML = `${ic('imprimir')} Imprimir`;
+        // Nas filas, o SAJ só informa o final dos processos que também estão na planilha de parados.
+        // Em vez de não imprimir nada, explica e oferece incluir os "sem final".
+        if (semFinal.length) {
+          const msg = rows.length
+            ? `Atenção: em ${semFinal.length.toLocaleString('pt-BR')} processo(s) destas filas o SAJ não informa o final (sequencial), então eles não entram na lista dos seus finais.\n\nIncluir também esses processos "sem final" na impressão?`
+            : `O SAJ não informa o final (sequencial) dos ${semFinal.length.toLocaleString('pt-BR')} processo(s) destas filas, por isso nenhum apareceu nos finais escolhidos.\n\nImprimir esses processos "sem final" para você conferir?`;
+          if (confirmar(msg)) { rows = rows.concat(semFinal); seqs.add(-1); }
+        }
         if (!rows.length) { UI.toast('Nenhum processo com essas filas e finais.', 'erro'); return; }
         if (rows.length > 150 && !confirmar(`São ${rows.length.toLocaleString('pt-BR')} processos (cerca de ${Math.ceil(rows.length / 36)} folhas). Imprimir mesmo assim?`)) return;
-        const finaisTxt = seqs.size === 11 ? 'todos os finais' : 'finais ' + [...seqs].sort((a, b2) => a - b2).map((n) => n < 0 ? 'sem final' : n).join(', ');
+        const finaisTxt = seqs.size === 11 ? 'todos os finais' : (() => { const ns = [...seqs].filter((n) => n >= 0).sort((a, b2) => a - b2); return (ns.length ? 'finais ' + ns.join(', ') : '') + (seqs.has(-1) ? (ns.length ? ' e ' : '') + 'sem final' : ''); })();
         const nomeFila = (f) => (f || '(sem fila)').replace(/^\d+\s*-\s*/, '');
         const por = S.perfil && S.perfil.nome;
         let html = '';
