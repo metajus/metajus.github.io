@@ -804,6 +804,7 @@ body.com-camera { overflow: hidden; }
 .pdf-caixa b { font-size: 17px; }
 .pdf-caixa small { color: var(--suave); word-break: break-all; }
 .pdf-caixa .btn { justify-content: center; text-decoration: none; }
+#socorroIOS .pdf-caixa small { word-break: normal; line-height: 1.4; }
 
 /* ---------- Prioridades: MPU e Saúde ---------- */
 .badge.pr-mpu { background: rgba(168, 85, 247, .2); color: #e2c6ff; border: 1px solid rgba(168, 85, 247, .65); font-weight: 800; }
