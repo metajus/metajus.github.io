@@ -880,10 +880,11 @@ body.com-camera { overflow: hidden; }
 .aviso-100 { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; margin: 10px 0;
   border-radius: 12px; background: rgba(255,179,107,.10); border: 1px solid rgba(255,179,107,.45); }
 .aviso-100 small { display: block; margin-top: 3px; opacity: .85; }
-.aviso-100 .btn { flex-shrink: 0; }
+.aviso-100 > div { flex: 1; min-width: 0; }
+.aviso-100 .btn { flex: 0 0 auto; width: auto; padding: 10px 18px; white-space: nowrap; }
 a.aviso-100.mini { justify-content: flex-start; text-decoration: none; color: inherit; font-size: .92em; }
 .badge.b100 { background: rgba(255,179,107,.16); color: #ffb36b; border: 1px solid rgba(255,179,107,.5); }
-@media (max-width: 560px) { .aviso-100:not(.mini) { flex-direction: column; align-items: stretch; } }
+@media (max-width: 560px) { .aviso-100:not(.mini) { flex-direction: column; align-items: stretch; } .aviso-100 .btn { width: 100%; } }
 a.aviso-100.mini { align-items: flex-start; }
 
 /* Tela "Não depende do cartório" */
