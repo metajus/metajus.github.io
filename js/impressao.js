@@ -183,6 +183,20 @@
     const toque = () => { if (Date.now() - inicio > 1500) fim(); };
     if (celular) document.addEventListener('pointerdown', toque, true);
     else window.addEventListener('afterprint', fim);
+    // iPhone/iPad (Safari ou ícone na tela de início): o iOS só abre a impressão se ela for chamada
+    // NO MESMO TOQUE. Esperar as imagens (timbre, marca-d'água) carregarem fazia o iOS ignorar a
+    // impressão em silêncio. Lá imprime na hora (as imagens já estão carregadas na prévia).
+    if (ehIOS()) {
+      let abriu = false;
+      const marca = () => { abriu = true; };
+      window.addEventListener('beforeprint', marca);
+      try { window.print(); } catch (e) { console.error(e); }
+      setTimeout(() => {
+        window.removeEventListener('beforeprint', marca);
+        if (!abriu) socorroIOS();
+      }, 2500);
+      return;
+    }
     // Espera as imagens da folha carregarem antes de abrir a impressão
     const imgs = [...area.querySelectorAll('img')].filter((i) => !i.complete);
     Promise.all(imgs.map((i) => new Promise((r) => { i.onload = i.onerror = r; }))).then(() => {
@@ -199,6 +213,28 @@
   // No iPhone a impressão precisa abrir no mesmo toque (o iOS ignora a impressão aberta depois de
   // alguns segundos), então lá imprime direto, como sempre imprimiu.
   function precisaImagem() { return /Android/i.test(navigator.userAgent); }
+  function ehIOS() {
+    return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  }
+  // Se o iPhone não abriu a impressão, mostra um botão grande: o novo toque libera a impressão.
+  function socorroIOS() {
+    if (document.getElementById('socorroIOS')) return;
+    const d = document.createElement('div');
+    d.id = 'socorroIOS'; d.className = 'pdf-espera';
+    d.innerHTML = `<div class="pdf-caixa">
+        <b>Toque para imprimir</b>
+        <small>O iPhone pediu mais um toque para abrir a impressão.</small>
+        <button type="button" class="btn primario" data-a="imp">Imprimir</button>
+        <small>Se mesmo assim não abrir: abra o MetaJus pelo <b>Safari</b> (não pelo ícone da tela de início) e imprima de lá.</small>
+        <button type="button" class="btn mini" data-a="fechar">Fechar</button>
+      </div>`;
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a]');
+      if (b && b.dataset.a === 'imp') { d.remove(); try { window.print(); } catch (er) { console.error(er); } return; }
+      if (e.target === d || (b && b.dataset.a === 'fechar')) d.remove();
+    });
+    document.body.appendChild(d);
+  }
   function ehCelular() {
     return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   }
