@@ -2360,7 +2360,7 @@
       const alvo = $('#prev-' + tipo);
       alvo.innerHTML = '<div class="carregando">Lendo planilha…</div>';
       try {
-        if (tipo === 'metacnj') return previaMetaCNJ(arqs, alvo, depois);
+        if (tipo === 'metacnj') return window.MetasCNJ ? MetasCNJ.previa(arqs, alvo, depois) : previaMetaCNJ(arqs, alvo, depois);
         const qual = await Parser.identificar(f);
         if (tipo === 'filas' && qual === 'filasproc') return previaFilasProc(f, alvo, depois);
         if (qual !== TIPO_ESPERADO[tipo]) {
@@ -2534,6 +2534,7 @@
           'Quem cumprir toca em <b>✓ Cumprido</b> — todos veem que foi feito.',
           'Gabinete e Híbrido: registre novos comandos no formulário no fim da tela.'
         ])}
+        <div id="gMetas"></div>
         <div class="cartao">
           <div class="cartao-cab"><h3>${ic('balanca')} Conclusos no Gabinete</h3><span class="selo">${S.processos.filter((p) => p.local === 'Gabinete').length} no total</span></div>
           <div class="faixas" id="gFaixas"></div>
@@ -2595,6 +2596,7 @@
     }
     desenharConclusos();
     desenharComandos();
+    if (window.MetasCNJ) MetasCNJ.cartao($('#gMetas')).catch((e) => console.warn('metas cnj:', e));
   }
 
   function desenharConclusos() {
@@ -2790,7 +2792,7 @@
               S.filas ? `Última: ${UI.dataHora(S.filas.criado_em)} · ${S.filas.total} processos` : '')}
             ${slotHTML('iad', '3', 'IAD, Casos Novos e Baixados', 'Preenche de uma vez as Entradas (casos novos) e os Baixados da meta.',
               S.meta ? `Mês atual: ${S.meta.entradas} casos novos · ${S.meta.arquivados} baixados` : '')}
-            ${slotHTML('metacnj', '6', 'Metas CNJ · Meta 2', 'Painel "(PG) Metas CNJ": Perguntas Únicas e Perguntas Mensais (escolha os 2 arquivos juntos).', S.meta2 ? 'Última: ref. ' + esc((S.meta2.referencia || '').split('-').reverse().join('/')) + ' · ' + UI.dataHora(S.meta2.criado_em) : '')}
+            ${slotHTML('metacnj', '6', 'Metas CNJ (todas)', 'Painel "(PG) Metas CNJ", página "Relatório - Processos" de cada meta: exporte Perguntas Únicas e Perguntas Mensais e envie todas juntas.', S.meta2 ? 'Última: ref. ' + esc((S.meta2.referencia || '').split('-').reverse().join('/')) + ' · ' + UI.dataHora(S.meta2.criado_em) : '')}
             ${slotHTML('baixados', '4', 'Baixados (lista)', 'Opcional, se não tiver a planilha IAD: conta os baixados.', '')}
             ${slotHTML('entradas', '5', 'Casos Novos (lista)', 'Opcional, se não tiver a planilha IAD: conta as entradas.', '')}
           </div>
