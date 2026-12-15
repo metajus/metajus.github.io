@@ -905,3 +905,68 @@ a.aviso-100.mini { align-items: flex-start; }
 @media (max-width: 560px) { .aviso-limpar { flex-direction: column; align-items: stretch; } .aviso-limpar .btn { width: 100%; } }
 .badge.fora { background: rgba(140,160,200,.16); color: #b9c6e4; border: 1px solid rgba(140,160,200,.45); }
 .modulo.fora .mod-ic { background: linear-gradient(160deg, #6b7a99, #44506b); }
+
+/* ---------- Pedidos do Balcão (v52) ---------- */
+.bc-entrada { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; border-color: var(--acento); background: linear-gradient(160deg, var(--marinho-2), var(--cartao)); position: relative; }
+.bc-entrada b { display: block; color: #fff; }
+.bc-entrada small { display: block; color: var(--suave); margin-top: 2px; }
+.bc-entrada .contador, .bc-mod .contador { position: absolute; top: 10px; right: 10px; }
+.bc-tipos { display: grid; gap: 10px; }
+.bc-tipo { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; font: inherit; color: inherit; cursor: pointer; margin: 0; }
+.bc-tipo b { display: block; color: #fff; font-size: 16px; }
+.bc-tipo small { display: block; color: var(--suave); margin-top: 3px; line-height: 1.35; }
+.bc-tipo:active { transform: scale(.98); }
+.bc-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.bc-chips .chip { width: auto; height: auto; min-height: 40px; padding: 8px 14px; font-size: 14px; }
+.bc-achou { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: var(--ok-fundo); border: 1px solid rgba(47, 191, 113, .35); margin: 4px 0 8px; font-size: 14px; }
+.bc-achou small { display: block; color: var(--suave); margin-top: 3px; }
+.bc-achou.nao { background: rgba(245, 183, 74, .1); border-color: rgba(245, 183, 74, .4); }
+.bc-achou .ic { flex: none; margin-top: 1px; }
+.bc-para { margin-top: 4px; }
+.bc-n { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: var(--perigo); color: #fff; font-size: 12px; margin-left: 4px; }
+.bc-filtros { display: grid; gap: 4px; margin: 8px 0; }
+.bc-ped { border-left: 4px solid var(--alerta); }
+.bc-ped.st-andamento { border-left-color: var(--acento); }
+.bc-ped.st-ok { border-left-color: var(--ok); }
+.bc-ped.st-resp { border-left-color: #b49cff; }
+.bc-ped.st-canc { border-left-color: #5d6a86; opacity: .8; }
+.bc-ped.foco { box-shadow: 0 0 0 3px var(--acento), var(--sombra); }
+.bc-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.selo.bc-st.andamento { background: rgba(77, 141, 255, .18); color: #cfe0ff; }
+.selo.bc-st.resp { background: rgba(180, 156, 255, .16); color: #d9ccff; border-color: rgba(180, 156, 255, .4); }
+.selo.bc-st.canc { background: rgba(120, 130, 150, .2); color: #b8c2d6; border-color: rgba(120, 130, 150, .4); }
+.badge.bc-t-magistrado { background: rgba(229, 96, 62, .18); color: #ffb39e; }
+.badge.bc-t-mensagem { background: rgba(180, 156, 255, .16); color: #d9ccff; }
+.bc-num { display: flex; align-items: center; gap: 8px; }
+.bc-num .btn.mini { padding: 6px 9px; }
+.bc-assunto { margin: 6px 0 2px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bc-hist { list-style: none; padding: 8px 10px; margin: 8px 0 0; background: rgba(0, 0, 0, .25); border-radius: 10px; font-size: 14px; }
+.bc-hist li { margin: 3px 0; }
+.bc-hist span { color: var(--suave); font-size: 12px; }
+.bc-rapidas { display: grid; gap: 8px; margin-top: 10px; }
+.bc-rapidas .btn.mini { text-align: left; padding: 12px 14px; font-weight: 700; }
+.bc-escrever { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.bc-escrever .bc-resp { flex: 1 1 220px; margin: 0; }
+.bc-av { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: rgba(77, 141, 255, .1); border: 1px solid rgba(77, 141, 255, .35); margin: 0 0 12px; font-size: 14px; position: relative; }
+.bc-av.compacto { padding-right: 38px; }
+.bc-av .linha { margin-top: 8px; }
+.bc-av-x { position: absolute; top: 6px; right: 8px; background: none; border: 0; color: var(--suave); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; }
+#contaAvisos .bc-av { margin: 0; }
+.u-areas { margin: 10px 0 4px; }
+.u-areas summary { cursor: pointer; font-weight: 700; color: #cdd6ea; font-size: 14px; }
+.u-pedido { margin: 6px 0; font-size: 13px; }
+.bc-cargo select { margin-bottom: 10px; }
+.bc-mod { border-color: rgba(229, 96, 62, .55); }
+@media (min-width: 900px) { .bc-rapidas { grid-template-columns: 1fr 1fr; } .bc-tipos { grid-template-columns: repeat(3, 1fr); } .bc-tipo { flex-direction: column; align-items: flex-start; } }
+.bc-entrada .contador { background: var(--perigo); color: #fff; font-size: 12px; font-weight: 800; border-radius: 99px; padding: 2px 8px; }
+.bc-entrada .mod-ic, .bc-tipo .mod-ic { flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; color: #fff; background: linear-gradient(180deg, var(--acento), var(--acento-2)); }
+.bc-tipo[data-t="magistrado"] .mod-ic, .bc-mod .mod-ic { background: linear-gradient(180deg, #d95926, #a8401a); }
+.bc-tipo[data-t="mensagem"] .mod-ic { background: linear-gradient(180deg, #7b5cd6, #5a3fb0); }
+.bc-pessoas { background: rgba(0, 0, 0, .22); border: 1px solid var(--borda); border-radius: 12px; padding: 6px 12px; margin: 6px 0 8px; }
+.bc-pessoas .check { display: flex; margin: 8px 0; }
+.bc-pessoas .check small { color: var(--suave); margin-left: 4px; font-weight: 500; }
+.bc-p-lista { border-top: 1px solid var(--borda); max-height: 260px; overflow-y: auto; }
+.bc-p-lista.apagada { opacity: .45; }
+.bc-ciente { font-size: 14px; }
+.badge.bc-t-equipe { background: rgba(47, 191, 113, .16); color: #8fe3b4; }
+.bc-tipo[data-t="equipe"] .mod-ic { background: linear-gradient(180deg, #1f9e6e, #13744f); }
