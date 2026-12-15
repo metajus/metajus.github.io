@@ -1,7 +1,7 @@
 // Service Worker do MetaJus — guarda só a "casca" do app (telas, estilos, scripts).
 // Dados de processos NUNCA são guardados em cache: vêm sempre do banco.
 // Ao publicar uma nova versão, aumente o número abaixo para os celulares atualizarem.
-const VERSAO = 'metajus-v51';
+const VERSAO = 'metajus-v52';
 
 const ARQUIVOS = [
   './',
@@ -16,6 +16,7 @@ const ARQUIVOS = [
   './js/impressao.js',
   './js/leitor-doc.js',
   './js/ponto.js',
+  './js/balcao.js',
   './js/auth.js',
   './js/app.js',
   './icons/icon-192.png',
@@ -63,4 +64,37 @@ self.addEventListener('fetch', (e) => {
       })
       .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
   );
+});
+
+// ---------------- Avisos no celular (Web Push) ----------------
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { corpo: e.data ? e.data.text() : '' }; }
+  const titulo = d.titulo || 'MetaJus';
+  e.waitUntil(self.registration.showNotification(titulo, {
+    body: d.corpo || '',
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    data: { url: d.url || '#/' }
+  }));
+});
+
+// Toque na notificação: abre o MetaJus direto na tela do aviso
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const alvo = (e.notification.data && e.notification.data.url) || '#/';
+  const base = self.registration.scope;
+  e.waitUntil((async () => {
+    const abertas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of abertas) {
+      if (c.url.startsWith(base)) {
+        try { await c.focus(); } catch (_) {}
+        c.postMessage({ abrir: alvo });
+        return;
+      }
+    }
+    await self.clients.openWindow(base + '?abrir=' + encodeURIComponent(alvo) + alvo);
+  })());
 });
