@@ -970,3 +970,6 @@ a.aviso-100.mini { align-items: flex-start; }
 .bc-ciente { font-size: 14px; }
 .badge.bc-t-equipe { background: rgba(47, 191, 113, .16); color: #8fe3b4; }
 .bc-tipo[data-t="equipe"] .mod-ic { background: linear-gradient(180deg, #1f9e6e, #13744f); }
+/* v53: ícone do aviso de "Ativar avisos" com tamanho fixo (estava ocupando a tela toda) */
+.bc-av .ic { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; margin-right: 4px; color: var(--acento); }
+.bc-av > div { min-width: 0; }
