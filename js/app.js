@@ -81,6 +81,7 @@
       filas: () => DB.ultimaFila().then((v) => (S.filas = v)),
       meta2: () => DB.ultimaMetaCNJ(2).then((v) => { S.meta2 = v; m2Cache = null; }).catch(() => (S.meta2 = null)),
       tarefas: () => DB.listarListasTarefas().then((v) => (S.tarefas = v)).catch(() => (S.tarefas = null)),
+      balcao: () => DB.listarPedidos().then((v) => (S.pedidos = v)).catch(() => (S.pedidos = [])),
       fora: () => (S.foraFila ? Promise.resolve() : (async () => {
         const m = new Map();
         try {
@@ -110,10 +111,11 @@
     const eu = S.perfil;
     const esp = new Set(eu.especialidades || []);
     const setores = eu.setor === 'Híbrido' ? ['Cartório', 'Gabinete'] : [eu.setor];
+    const mag = eu.cargo === 'Magistrado(a)'; // o juiz só conta o que for direcionado a ele
     const comandos = S.comandos.filter((c) => c.status === 'aberto' && (
       c.destinatario_id === eu.id ||
-      (!c.destinatario_id && setores.includes(c.destino)) ||
-      esp.has(c.urgencia)));
+      (!mag && !c.destinatario_id && setores.includes(c.destino)) ||
+      (!mag && esp.has(c.urgencia))));
     const repasses = S.repasses.filter((r) => r.status === 'pendente' && r.destinatario_id === eu.id);
     return { comandos, repasses };
   }
@@ -147,11 +149,14 @@
     const ano = (snap.referencia || '').slice(0, 4);
     const somaMes = (cod) => Object.entries(mens).filter(([m]) => !ano || m.startsWith(ano)).reduce((a, [, v]) => a + (v[cod] || 0), 0);
     const estoque = u['P2.1'] || 0, antes = u['P2.25'] || 0, noAno = somaMes('P2.5');
-    const universo = estoque + antes, julgados = antes + noAno;
+    // Igual ao painel do SAJ/CNJ: saem do universo os suspensos (P2.6) e os que saíram da vara (P2.8);
+    // voltam os dessobrestados (P2.7)
+    const suspensos = somaMes('P2.6'), dessobrestados = somaMes('P2.7'), saidos = somaMes('P2.8');
+    const universo = Math.max(0, estoque + antes - suspensos + dessobrestados - saidos), julgados = antes + noAno;
     const alvo = Math.ceil(universo * M2_PCT);
     const ult = mens[snap.referencia] || {};
     return {
-      estoque, antes, noAno, universo, julgados, alvo,
+      estoque, antes, noAno, universo, julgados, alvo, suspensos, dessobrestados, saidos,
       faltam: Math.max(0, alvo - julgados),
       pct: universo ? julgados / universo / M2_PCT * 100 : 0,
       saldo: (snap.pendentes || []).length || ult['P2.26'] || 0,
@@ -220,7 +225,10 @@
   async function telaInicio() {
     UI.topo('MetaJus', S.perfil.nome.split(' ')[0] + ' · ' + S.perfil.setor);
     UI.render('<div class="carregando">Carregando painel…</div>');
-    await carregar('processos', 'cumpridos', 'meta', 'comandos', 'repasses', 'importacoes', 'usuarios', 'meta2', 'tarefas', 'fora');
+    await carregar('processos', 'cumpridos', 'meta', 'comandos', 'repasses', 'importacoes', 'usuarios', 'meta2', 'tarefas', 'fora', 'balcao');
+    const bc = window.Balcao ? Balcao.contar() : { total: 0, paraMim: 0, respostas: 0 };
+    const ehMag = S.perfil.cargo === 'Magistrado(a)';
+    const pedirCargo = window.Balcao && 'cargo' in S.perfil && !S.perfil.cargo && !S.perfil.cargo_pedido;
     if (S.pontoSt === undefined) { try { S.pontoSt = await DB.pontoMeuStatus(); } catch (_) { S.pontoSt = null; } }
     const tar = minhasTarefas(S.tarefas);
     const m2c = calcMeta2(S.meta2);
@@ -259,13 +267,22 @@
           'Avisos do Gabinete e repasses dos colegas aparecem aqui no início. Use a barra de baixo para trocar de tela.'
         ])}
 
+        ${pedirCargo ? `
+        <form class="cartao bc-cargo" id="fCargo">
+          <h3>${ic('pessoa')} Qual é o seu cargo?</h3>
+          <p class="dica">Só uma vez: assim o app mostra as opções certas para você.</p>
+          <select id="selCargo" required><option value="">Escolha…</option>${Balcao.CARGOS.map((c) => `<option>${esc(c)}</option>`).join('')}</select>
+          <button class="btn primario" type="submit">Salvar</button>
+        </form>` : ''}
+        <div id="inAvisos"></div>
         <nav class="grade-modulos">
+          ${ehMag ? `<a class="modulo bc-mod" href="#/balcao?aba=para"><span class="mod-ic">${ic('balanca')}</span><b>Pedidos de atendimento</b><small>Advogados e partes que querem falar com o senhor · mensagens da equipe</small>${bc.total ? `<span class="contador">${bc.total}</span>` : ''}</a>` : ''}
           <a class="modulo" href="#/parados"><span class="mod-ic">${ic('relogio')}</span><b>Processos Parados</b><small>Sua lista por faixa de dias</small>${pendentesCart.length ? `<span class="contador">${pendentesCart.length}</span>` : ''}</a>
           <a class="modulo fora" href="#/fora"><span class="mod-ic">${ic('vassoura')}</span><b>Limpeza de Filas</b><small>Tire da fila do cartório os processos que já estão com outro setor</small></a>
           <a class="modulo" href="#/filas"><span class="mod-ic">${ic('lista')}</span><b>Filas de Cumprimento</b><small>Onde os processos estão parados no SAJ</small></a>
           <a class="modulo" href="#/meta"><span class="mod-ic">${ic('grafico')}</span><b>Painel e Meta</b><small>Gráficos da meta, evolução e acervo</small></a>
           <a class="modulo m2" href="#/meta2"><span class="mod-ic">${ic('alvo')}</span><b>Meta 2 · CNJ</b><small>${m2c ? `${Graficos.fmt(Math.round(m2c.pct * 10) / 10)}% · ${m2c.saldo} antigos pendentes` : 'Processos mais antigos'}</small>${m2meus ? `<span class="contador">${m2meus}</span>` : ''}</a>
-          <a class="modulo atd" href="#/atendimentos"><span class="mod-ic">${ic('imprimir')}</span><b>Área de Atendimentos</b><small>Certidões e documentos do balcão, prontos para imprimir</small></a>
+          <a class="modulo atd" href="#/atendimentos"><span class="mod-ic">${ic('imprimir')}</span><b>Área de Atendimentos</b><small>Certidões, documentos e pedidos do balcão (diligências)</small>${!ehMag && bc.total ? `<span class="contador">${bc.total}</span>` : ''}</a>
           <a class="modulo tar" href="#/tarefas"><span class="mod-ic">${ic('prancheta')}</span><b>Listas de Cumprimento</b><small>${tar.listas ? `${tar.listas} lista(s) da Corregedoria e chefia` : 'Pedidos da Corregedoria e da chefia'}</small>${tar.meus ? `<span class="contador">${tar.meus}</span>` : ''}</a>
           <a class="modulo" href="#/gabinete"><span class="mod-ic">${ic('balanca')}</span><b>Gabinete e Comandos</b><small>Conclusos e determinações</small>${av.comandos.length ? `<span class="contador">${av.comandos.length}</span>` : ''}</a>
           <a class="modulo" href="#/repasses"><span class="mod-ic">${ic('setas')}</span><b>Repasse de Diligências</b><small>SISBAJUD, RENAJUD, ofícios…</small>${av.repasses.length ? `<span class="contador">${av.repasses.length}</span>` : ''}</a>
@@ -301,6 +318,18 @@
       </section>`);
     UI.atualizarInstalar();
     animarNumeros($('#app'));
+    if (window.Balcao) Balcao.cartaoAvisos($('#inAvisos'), true);
+    const fc = $('#fCargo');
+    if (fc) fc.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const c = $('#selCargo').value; if (!c) return;
+      UI.ocupado($('#fCargo .primario'), async () => {
+        await DB.definirMeuCargo(c);
+        S.perfil = await DB.meuPerfil();
+        UI.toast(['Magistrado(a)', 'Chefe de Secretaria'].includes(c) ? 'Enviado. O administrador vai confirmar o seu cargo.' : 'Cargo salvo.', 'ok');
+        telaInicio();
+      });
+    });
   }
 
   // ======================= 1. PROCESSOS PARADOS =======================
@@ -948,7 +977,7 @@
             <div class="kpi"><small>Julgados</small><b>${G.fmt(c.julgadosMes)}</b></div>
             <div class="kpi"><small>Pendentes</small><b class="alerta-txt">${G.fmt(c.saldo)}</b></div>
           </div>
-          <p class="dica">Universo da meta: ${G.fmt(c.universo)} processos distribuídos até 2022 (${G.fmt(c.antes)} julgados até 2025 + ${G.fmt(c.estoque)} do estoque). Conta para a meta: julgados até 2025 + julgados em ${(S.meta2.referencia || '').slice(0, 4)}.</p>
+          <p class="dica">Universo da meta: ${G.fmt(c.universo)} processos distribuídos até 2022 (${G.fmt(c.antes)} julgados até 2025 + ${G.fmt(c.estoque)} do estoque${c.suspensos || c.saidos || c.dessobrestados ? `, menos ${G.fmt(c.suspensos)} suspensos e ${G.fmt(c.saidos)} que saíram, mais ${G.fmt(c.dessobrestados)} dessobrestados` : ''}). Conta para a meta: julgados até 2025 + julgados em ${(S.meta2.referencia || '').slice(0, 4)}.</p>
         </div>
         <div class="cartao">
           <div class="cartao-cab"><h3>${ic('balanca')} Onde estão os pendentes</h3></div>
@@ -1064,9 +1093,10 @@
 
   let estadoAtd = { busca: '' };
 
-  function telaAtendimentos() {
+  async function telaAtendimentos() {
     const docId = consultaHash().get('doc');
     if (docId) return telaAtendimentoDoc(docId);
+    if (window.Balcao && !S.pedidos) { try { await carregar('balcao', 'usuarios'); } catch (_) {} }
     UI.topo('Área de Atendimentos', 'Certidões e documentos do balcão', true);
     UI.render(`
       <section>
@@ -1076,6 +1106,9 @@
           'Confira e toque em <b>Imprimir</b>. No celular, escolha a impressora ou "Salvar como PDF".',
           'Nada do que você digita fica guardado: ao sair da tela, os dados somem.'
         ])}
+        ${window.Balcao ? (() => { const n = Balcao.contar(); return `<a class="cartao bc-entrada" href="#/balcao"><span class="mod-ic">${ic('prancheta')}</span>
+          <span><b>Pedidos do Balcão</b><small>Diligências para o cartório ou gabinete e atendimento com o magistrado</small></span>
+          ${n.total ? `<span class="contador">${n.total}</span>` : ''}</a>`; })() : ''}
         <div class="atd-busca">${ic('busca')}<input type="search" id="atdBusca" placeholder="O que a pessoa pediu? Ex.: comparecimento, INSS, negativa…" value="${esc(estadoAtd.busca)}" autocomplete="off"></div>
         <div id="atdLista"></div>
       </section>`);
@@ -2549,10 +2582,11 @@
         const numero = $('#gNum').value.trim();
         if (!Parser.RE_CNJ.test(numero)) { UI.toast('Número de processo fora do padrão CNJ.', 'erro'); return; }
         UI.ocupado($('#fCmd .primario'), async () => {
-          await DB.criarComando({
+          const idCmd = await DB.criarComando({
             numero: numero.match(Parser.RE_CNJ)[0], urgencia: $('#gUrg').value, destino: $('#gDest').value,
             destinatario_id: $('#gPara').value || null, texto: $('#gTexto').value.trim()
           });
+          DB.avisar('comandos', idCmd, 'novo');
           UI.toast('Comando registrado.', 'ok');
           history.replaceState(null, '', '#/gabinete');
           telaGabinete();
@@ -2666,7 +2700,8 @@
       const numero = $('#rNum').value.trim();
       if (!Parser.RE_CNJ.test(numero)) { UI.toast('Número de processo fora do padrão CNJ.', 'erro'); return; }
       UI.ocupado($('#fRep .primario'), async () => {
-        await DB.criarRepasse({ numero: numero.match(Parser.RE_CNJ)[0], tipo: $('#rTipo').value, destinatario_id: $('#rPara').value, observacao: $('#rObs').value.trim() || null });
+        const idRep = await DB.criarRepasse({ numero: numero.match(Parser.RE_CNJ)[0], tipo: $('#rTipo').value, destinatario_id: $('#rPara').value, observacao: $('#rObs').value.trim() || null });
+        DB.avisar('repasses', idRep, 'novo');
         UI.toast('Repasse enviado.', 'ok');
         estadoRep.aba = 'enviados';
         history.replaceState(null, '', '#/repasses');
@@ -2774,6 +2809,7 @@
             <label>Login<input id="lgLogin" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ex.: Juiz Gabriel"></label>
             <label>Senha (mínimo 6)<input id="lgSenha" autocomplete="off" spellcheck="false"></label>
             <label>Setor ${UI.selectSetor('Gabinete', 'lgSetor')}</label>
+            ${window.Balcao ? `<label>Cargo<select id="lgCargo"><option value="">— não informado —</option>${Balcao.CARGOS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>` : ''}
           </div>
           <p class="dica" id="lgPrevia"></p>
           <button class="btn primario" id="lgCriar">Criar acesso</button>
@@ -2854,9 +2890,16 @@
           <label>Setor ${UI.selectSetor(u.setor, 'set-' + u.id)}</label>
           <label>Papel<select class="u-role"${eu ? ' disabled' : ''}><option value="servidor"${u.role === 'servidor' ? ' selected' : ''}>Servidor</option><option value="admin"${u.role === 'admin' ? ' selected' : ''}>Administrador</option></select></label>
         </div>
+        ${window.Balcao && 'cargo' in u ? `<div class="linha2">
+          <label>Cargo<select class="u-cargo"><option value="">— não informado —</option>${Balcao.CARGOS.map((c) => `<option${(u.cargo || u.cargo_pedido) === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+          ${u.cargo_pedido ? `<p class="aviso-m2 u-pedido">${ic('ajuda')} <span>Pediu o cargo <b>${esc(u.cargo_pedido)}</b>. Confira e toque em ${u.status === 'pendente' ? 'Aprovar' : 'Salvar alterações'} para confirmar.</span></p>` : '<span></span>'}
+        </div>` : ''}
         ${UI.checksEsp(u.especialidades, 'esp-' + u.id)}
         <div class="rotulo">Sequenciais</div>
         ${UI.chipsSeq(u.sequenciais, 'seq-' + u.id)}
+        ${window.Balcao && 'areas' in u ? `<details class="u-areas"${(u.areas || []).length ? ' open' : ''}><summary>Gabinete: o que esta pessoa recebe do balcão</summary>
+          <p class="dica">Diligências de processos conclusos vão para quem tiver os <b>finais</b> acima e/ou as <b>áreas</b> abaixo. Sem finais e sem áreas = recebe tudo. Se ninguém servir, vai para o Gabinete inteiro.</p>
+          <div class="checks">${Balcao.AREAS.map((a) => `<label class="check"><input type="checkbox" name="area-${u.id}" value="${esc(a)}"${(u.areas || []).includes(a) ? ' checked' : ''}> ${esc(a)}</label>`).join('')}</div></details>` : ''}
         <div class="proc-acoes">
           ${u.status === 'pendente' ? `<button class="btn mini ok" data-uacao="aprovar">${ic('check')} Aprovar</button><button class="btn mini perigo" data-uacao="recusar">Recusar</button>`
             : `<button class="btn mini" data-uacao="salvar">Salvar alterações</button>
@@ -2878,6 +2921,8 @@
       especialidades: UI.lerChecks('esp-' + id, box),
       sequenciais: UI.lerChipsSeq($('#seq-' + CSS.escape(id)))
     };
+    if ($('.u-cargo', box)) { campos.cargo = $('.u-cargo', box).value || null; campos.cargo_pedido = null; }
+    if ($('.u-areas', box)) campos.areas = UI.lerChecks('area-' + id, box);
     if (!campos.especialidades.length) campos.especialidades = ['Geral'];
     if (ac === 'recusar' && !confirmar('Recusar e apagar este cadastro?')) return;
     if (ac === 'bloquear' && !confirmar('Bloquear o acesso deste servidor?')) return;
@@ -2910,7 +2955,9 @@
       if (login.length < 3) { UI.toast('Escreva um login com pelo menos 3 letras.', 'erro'); $('#lgLogin').focus(); return; }
       if (senha.length < 6) { UI.toast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); $('#lgSenha').focus(); return; }
       UI.ocupado(ev.target, async () => {
-        await DB.adminCriarLogin({ nome, login, senha, setor });
+        const novoId = await DB.adminCriarLogin({ nome, login, senha, setor });
+        const cargoNovo = $('#lgCargo') && $('#lgCargo').value;
+        if (cargoNovo && novoId) { try { await DB.atualizarUsuario(novoId, { cargo: cargoNovo }); } catch (_) { UI.toast('Acesso criado. Marque o cargo no cartão da pessoa, em Equipe.', 'erro'); } }
         box.innerHTML = `
           <h3>${ic('pessoa')} Acesso criado</h3>
           <p class="u-senha-ok"><b>${esc(nome)}</b> já pode entrar no app.</p>
@@ -2969,11 +3016,16 @@
           <h3>${esc(p.nome)}</h3>
           <p>${esc(UI.mostrarEmail(p.email))}</p>
           <p>Setor: <b>${esc(p.setor)}</b> · Papel: <b>${p.role === 'admin' ? 'Administrador' : 'Servidor'}</b></p>
+          ${'cargo' in p ? `<p>Cargo: <b>${esc(p.cargo || 'não informado')}</b>${p.cargo_pedido ? ` <span class="selo alerta">${esc(p.cargo_pedido)}: aguardando o administrador</span>` : ''}</p>` : ''}
           <p>Especialidades: <b>${esc((p.especialidades || []).join(', '))}</b></p>
           <div class="rotulo">Meus sequenciais</div>
           ${UI.chipsSeq(p.sequenciais, 'contaSeq').replace('class="chips-seq"', 'class="chips-seq so-leitura"')}
           <p class="dica">Para mudar setor ou sequenciais, peça ao administrador.</p>
         </div>
+        <div class="cartao" id="contaAvisos"><h3>${ic('sino')} Avisos no celular</h3><div id="contaAvisosC"></div></div>
+        ${p.cargo === 'Magistrado(a)' ? `<div class="cartao"><h3>${ic('balanca')} Atendimento ao público</h3>
+          <label class="check"><input type="checkbox" id="cParte"${p.aceita_parte !== false ? ' checked' : ''}> Recebo pedidos de <b>parte sem advogado</b></label>
+          <p class="dica">Se desmarcar, a recepção vê um aviso antes de enviar esse tipo de pedido ao senhor.</p></div>` : ''}
         <div id="contaPonto"></div>
         <form class="cartao" id="fSenha">
           <h3>${ic('cadeado')} Trocar senha</h3>
@@ -2989,9 +3041,19 @@
     });
     $('#cSair').addEventListener('click', sair);
     if (window.Ponto) Ponto.cartaoConta($('#contaPonto'));
+    if (window.Balcao && DB.modo !== 'demo') Balcao.cartaoAvisos($('#contaAvisosC'), false); else $('#contaAvisos').remove();
+    const cp = $('#cParte');
+    if (cp) cp.addEventListener('change', async () => {
+      try { await DB.definirAceitaParte(cp.checked); S.perfil = await DB.meuPerfil(); UI.toast('Salvo.', 'ok'); }
+      catch (e) { cp.checked = !cp.checked; UI.toast(e.message, 'erro'); }
+    });
   }
 
-  async function sair() { await DB.sair(); S.perfil = null; location.hash = '#/'; rotear(); }
+  async function sair() {
+    // desliga os avisos deste aparelho: o próximo a entrar não recebe os avisos de quem saiu
+    if (window.Balcao) { try { await Balcao.desligar(); } catch (_) {} }
+    await DB.sair(); S.perfil = null; S.pedidos = null; location.hash = '#/'; rotear();
+  }
 
   // ======================= ROTEADOR =======================
   let rodando = false, pedido = false;
@@ -3007,7 +3069,7 @@
   }
 
   // Transição entre telas: avança deslizando da direita, volta deslizando da esquerda
-  const ORDEM_TELAS = ['/', '/atendimentos', '/parados', '/filas', '/tarefas', '/meta', '/meta2', '/gabinete', '/repasses', '/admin', '/conta'];
+  const ORDEM_TELAS = ['/', '/atendimentos', '/balcao', '/parados', '/filas', '/tarefas', '/meta', '/meta2', '/gabinete', '/repasses', '/admin', '/conta'];
   let rotaAtual = null;
   function transicao(rota) {
     const app = document.getElementById('app');
@@ -3038,6 +3100,7 @@
     if (!S.perfil || S.perfil.status !== 'aprovado') return Auth.telaPendente(S.perfil);
     if (donoEstado !== S.perfil.id) {
       donoEstado = S.perfil.id;
+      S.pedidos = null;
       estadoParados = estadoParadosInicial();
       estadoGab.faixa = null; estadoGab.filtroCmd = 'aberto';
       estadoRep.aba = 'para';
@@ -3049,6 +3112,7 @@
     const telas = {
       '/': telaInicio, '/parados': telaParados, '/fora': telaFora, '/filas': telaFilas, '/meta2': telaMeta2, '/meta': telaMeta, '/gabinete': telaGabinete,
       '/repasses': telaRepasses, '/admin': telaAdmin, '/conta': telaConta, '/tarefas': telaTarefas, '/atendimentos': telaAtendimentos,
+      '/balcao': () => Balcao.tela(),
       '/ponto-extrato': () => Ponto.telaExtrato(ehAdmin())
     };
     try { await (telas[rota] || telaInicio)(); }
@@ -3084,10 +3148,21 @@
 
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       navigator.serviceWorker.register('sw.js').catch(() => {});
+      // Toque numa notificação com o app já aberto: vai direto para o pedido
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        const u = e.data && e.data.abrir;
+        if (typeof u === 'string' && u.startsWith('#/')) { if (location.hash === u) rotear(); else location.hash = u; }
+      });
     }
+    // Aberto pela notificação (app estava fechado): ?abrir=#/balcao...
+    try {
+      const qs = new URLSearchParams(location.search); const u = qs.get('abrir');
+      if (u && u.startsWith('#/')) history.replaceState(null, '', location.pathname + u);
+    } catch (_) {}
   }
 
   const App = window.App = { rotear, recuperandoSenha: false };
+  App.ctx = { S, carregar, ehAdmin, nomeUsuario, consultaHash, confirmar };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();
 })();

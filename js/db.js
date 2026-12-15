@@ -38,7 +38,7 @@
           password: d.senha,
           options: {
             emailRedirectTo: location.origin + location.pathname,
-            data: { nome: d.nome, setor: d.setor, especialidades: d.especialidades, sequenciais: d.sequenciais }
+            data: { nome: d.nome, setor: d.setor, especialidades: d.especialidades, sequenciais: d.sequenciais, cargo: d.cargo || null }
           }
         }));
         return { precisaConfirmarEmail: !data.session };
@@ -150,7 +150,7 @@
       },
       async filasDosNumeros(nums) {
         const out = [];
-        for (let k = 0; k < nums.length; k += 150) out.push(...ok(await sb.from('fila_processos').select('numero,fila,entrada').in('numero', nums.slice(k, k + 150))));
+        for (let k = 0; k < nums.length; k += 150) out.push(...ok(await sb.from('fila_processos').select('numero,fila,entrada,fluxo,classe,assunto').in('numero', nums.slice(k, k + 150))));
         return out;
       },
       async listarFilaProcessos(filas) {
@@ -192,16 +192,55 @@
       async listarComandos() {
         return ok(await sb.from('comandos').select('*').order('criado_em', { ascending: false }).limit(300));
       },
-      async criarComando(c) { ok(await sb.from('comandos').insert(c)); },
+      async criarComando(c) { const r = ok(await sb.from('comandos').insert(c).select('id').single()); return r && r.id; },
       async atualizarComando(id, campos) { ok(await sb.from('comandos').update(campos).eq('id', id)); },
       async excluirComando(id) { ok(await sb.from('comandos').delete().eq('id', id)); },
 
       async listarRepasses() {
         return ok(await sb.from('repasses').select('*').order('criado_em', { ascending: false }).limit(300));
       },
-      async criarRepasse(r) { ok(await sb.from('repasses').insert(r)); },
+      async criarRepasse(r) { const x = ok(await sb.from('repasses').insert(r).select('id').single()); return x && x.id; },
       async atualizarRepasse(id, campos) { ok(await sb.from('repasses').update(campos).eq('id', id)); },
       async excluirRepasse(id) { ok(await sb.from('repasses').delete().eq('id', id)); },
+
+      // ---- Cargos (migração 10) ----
+      async definirMeuCargo(c) { ok(await sb.rpc('definir_meu_cargo', { c })); },
+      async definirAceitaParte(b) { ok(await sb.rpc('definir_aceita_parte', { b: !!b })); },
+
+      // ---- Pedidos do balcão: diligências, atendimento com o magistrado, mensagens (migração 10) ----
+      async listarPedidos() {
+        return ok(await sb.from('balcao_pedidos').select('*').order('criado_em', { ascending: false }).limit(600));
+      },
+      async criarPedido(p) { const r = ok(await sb.from('balcao_pedidos').insert(p).select('id').single()); return r && r.id; },
+      async responderPedido(id, status, texto) { return ok(await sb.rpc('responder_pedido', { p_id: id, p_status: status, p_texto: texto || null })); },
+      async excluirPedido(id) { ok(await sb.from('balcao_pedidos').delete().eq('id', id)); },
+      // Sequencial de um processo nas Listas de Cumprimento (quando não está nos Parados)
+      async sequencialNasListas(numeros) {
+        const r = ok(await sb.from('tarefas_itens').select('numero,sequencial').in('numero', numeros).not('sequencial', 'is', null).limit(5));
+        return r && r.length ? r[0].sequencial : null;
+      },
+
+      // ---- Avisos no celular (função "avisar" do Supabase) ----
+      async avisoFuncao(corpo) {
+        const { data, error } = await sb.functions.invoke('avisar', { body: corpo });
+        if (error) {
+          let m = error.message || String(error);
+          try { const j = await error.context.json(); if (j && j.erro) m = j.erro; } catch (_) {}
+          throw new Error(/Failed to send|fetch|Function not found|404/i.test(m) ? 'Os avisos ainda não estão ligados no servidor.' : m);
+        }
+        return data || {};
+      },
+      async avisoChave() { return (await this.avisoFuncao({ acao: 'chave' })).publica; },
+      async avisoTeste() { return this.avisoFuncao({ acao: 'teste' }); },
+      // Dispara o aviso sem atrasar a tela (se falhar, o pedido continua gravado)
+      avisar(tabela, id, evento) {
+        if (!id) return;
+        this.avisoFuncao({ acao: 'avisar', tabela, id, evento }).catch((e) => console.warn('aviso não enviado:', e.message));
+      },
+      async salvarInscricao(i) {
+        ok(await sb.from('push_inscricoes').upsert({ endpoint: i.endpoint, p256dh: i.p256dh, auth: i.auth, aparelho: i.aparelho }, { onConflict: 'endpoint' }));
+      },
+      async removerInscricao(endpoint) { ok(await sb.from('push_inscricoes').delete().eq('endpoint', endpoint)); },
 
       // ---- Listas de cumprimento (Corregedoria, chefia…) ----
       async listarListasTarefas() {
@@ -280,6 +319,7 @@
     const exigeAdmin = () => { const u = exigeAprovado(); if (u.role !== 'admin') throw new Error('Apenas o administrador.'); return u; };
     const copia = (x) => JSON.parse(JSON.stringify(x));
     const pt = () => (st.ponto = st.ponto || { cfg: {}, terms: [], marcs: [] });
+    const RESTRITOS = ['Magistrado(a)', 'Chefe de Secretaria'];
 
     return {
       modo: 'demo',
@@ -299,6 +339,8 @@
           id: uid(), nome: d.nome, email: d.email, setor: d.setor,
           especialidades: d.especialidades.length ? d.especialidades : ['Geral'],
           sequenciais: d.sequenciais, role: primeiro ? 'admin' : 'servidor',
+          cargo: RESTRITOS.includes(d.cargo) ? null : (d.cargo || null), cargo_pedido: RESTRITOS.includes(d.cargo) ? d.cargo : null,
+          areas: [], aceita_parte: true,
           status: primeiro ? 'aprovado' : 'pendente', criado_em: agora()
         };
         st.usuarios.push(u); st.senhas[u.id] = d.senha; st.sessao = u.id; salvar();
@@ -396,8 +438,8 @@
 
       async listarComandos() { exigeAprovado(); return copia(st.comandos).sort((a, b) => b.criado_em.localeCompare(a.criado_em)); },
       async criarComando(c) {
-        const u = exigeAprovado();
-        st.comandos.push({ id: st.seq++, status: 'aberto', criado_em: agora(), autor_id: u.id, ...c }); salvar();
+        const u = exigeAprovado(); const id = st.seq++;
+        st.comandos.push({ id, status: 'aberto', criado_em: agora(), autor_id: u.id, ...c }); salvar(); return id;
       },
       async atualizarComando(id, campos) {
         exigeAprovado(); const c = st.comandos.find((x) => x.id === id); if (c) Object.assign(c, campos); salvar();
@@ -406,13 +448,58 @@
 
       async listarRepasses() { exigeAprovado(); return copia(st.repasses).sort((a, b) => b.criado_em.localeCompare(a.criado_em)); },
       async criarRepasse(r) {
-        const u = exigeAprovado();
-        st.repasses.push({ id: st.seq++, status: 'pendente', criado_em: agora(), autor_id: u.id, ...r }); salvar();
+        const u = exigeAprovado(); const id = st.seq++;
+        st.repasses.push({ id, status: 'pendente', criado_em: agora(), autor_id: u.id, ...r }); salvar(); return id;
       },
       async atualizarRepasse(id, campos) {
         exigeAprovado(); const r = st.repasses.find((x) => x.id === id); if (r) Object.assign(r, campos); salvar();
       },
       async excluirRepasse(id) { exigeAprovado(); st.repasses = st.repasses.filter((x) => x.id !== id); salvar(); },
+
+      // ---- Cargos ----
+      async definirMeuCargo(c) {
+        const u = exigeAprovado();
+        if (RESTRITOS.includes(c)) { if (u.cargo !== c) u.cargo_pedido = c; } else { u.cargo = c; u.cargo_pedido = null; }
+        salvar();
+      },
+      async definirAceitaParte(b) { const u = exigeAprovado(); u.aceita_parte = !!b; salvar(); },
+
+      // ---- Pedidos do balcão ----
+      async listarPedidos() { exigeAprovado(); return copia(st.pedidos || []).sort((a, b) => b.criado_em.localeCompare(a.criado_em)); },
+      async criarPedido(p) {
+        const u = exigeAprovado();
+        if (p.destino === 'Equipe' && !(u.role === 'admin' || ['Chefe de Secretaria', 'Magistrado(a)'].includes(u.cargo))) throw new Error('Sem permissão para esta ação.');
+        const id = st.seq++;
+        (st.pedidos = st.pedidos || []).push({ destinatarios: [], ...p, id, autor_id: u.id, status: 'pendente', resposta: null, respondido_por: null, respondido_em: null, historico: [], criado_em: agora(), atualizado_em: agora() });
+        salvar(); return id;
+      },
+      async responderPedido(id, status, texto) {
+        const u = exigeAprovado(); const r = (st.pedidos || []).find((x) => x.id === id);
+        if (!r) throw new Error('Pedido não encontrado.');
+        if (r.destino === 'Equipe' && status !== 'cancelada') {
+          const ok = r.destinatarios.includes(u.id) || (!r.destinatarios.length && u.cargo !== 'Magistrado(a)' && u.id !== r.autor_id);
+          if (!ok) throw new Error('Sem permissão para esta ação.');
+          if (r.historico.some((h) => h.por === u.id)) throw new Error('Você já marcou ciente nesta mensagem.');
+          r.historico.push({ em: agora(), por: u.id, status: 'ciente', texto: (texto || '').trim() || 'Ciente' }); r.atualizado_em = agora();
+          const ci = new Set(r.historico.map((h) => h.por));
+          if (r.destinatarios.length && r.destinatarios.every((d) => ci.has(d))) r.status = 'cumprida'; else if (r.status === 'pendente') r.status = 'andamento';
+          salvar(); return copia(r);
+        }
+        const pode = status === 'cancelada' ? (r.autor_id === u.id || u.role === 'admin')
+          : (u.role === 'admin' || u.cargo === 'Chefe de Secretaria' || r.destinatarios.includes(u.id) ||
+             (!r.destinatarios.length && r.destino !== 'Magistrado' && u.cargo !== 'Magistrado(a)' && (u.setor === r.destino || u.setor === 'Híbrido')) ||
+             (r.autor_id === u.id && status === 'pendente'));
+        if (!pode) throw new Error('Sem permissão para esta ação.');
+        const t = (texto || '').trim().slice(0, 600) || null;
+        Object.assign(r, { status, resposta: t || (status === 'pendente' ? null : r.resposta), respondido_por: u.id, respondido_em: agora(), atualizado_em: agora() });
+        r.historico.push({ em: agora(), por: u.id, status, texto: t }); salvar(); return copia(r);
+      },
+      async excluirPedido(id) { exigeAdmin(); st.pedidos = (st.pedidos || []).filter((x) => x.id !== id); salvar(); },
+      async sequencialNasListas(numeros) { const r = (st.tItens || []).find((x) => numeros.includes(x.numero) && x.sequencial != null); return r ? r.sequencial : null; },
+      async avisoChave() { throw new Error('No modo demonstração não há avisos no celular.'); },
+      async avisoTeste() { throw new Error('No modo demonstração não há avisos no celular.'); },
+      avisar() {},
+      async salvarInscricao() {}, async removerInscricao() {},
 
       // ---- Listas de cumprimento ----
       async listarListasTarefas() {

@@ -278,6 +278,7 @@
           <label>E-mail (de preferência institucional)<input type="email" id="cEmail" required autocomplete="email"></label>
           <label>Senha (mín. 6 caracteres)<input type="password" id="cSenha" required minlength="6" autocomplete="new-password"></label>
           <label>Setor ${UI.selectSetor('Cartório', 'cSetor')}</label>
+          <label>Cargo<select id="cCargo" required><option value="">Escolha…</option>${['Magistrado(a)', 'Chefe de Secretaria', 'Analista Judiciário', 'Técnico Judiciário', 'Assessor(a)', 'Estagiário(a)', 'Cedido(a)', 'Outro'].map((c) => `<option>${UI.esc(c)}</option>`).join('')}</select></label>
           <fieldset><legend>Especialidade / frente</legend>${UI.checksEsp(['Geral'], 'cEsp')}</fieldset>
           <fieldset><legend>Meus sequenciais (finais)</legend>
             ${UI.chipsSeq([], 'cSeq')}
@@ -296,6 +297,7 @@
           email: UI.$('#cEmail').value.trim(),
           senha: UI.$('#cSenha').value,
           setor: UI.$('#cSetor').value,
+          cargo: UI.$('#cCargo').value || null,
           especialidades: UI.lerChecks('cEsp'),
           sequenciais: UI.lerChipsSeq(UI.$('#cSeq'))
         });
