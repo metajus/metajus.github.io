@@ -1835,6 +1835,23 @@
       estadoTar = { id, ver: 'falta', seq: meusSeqs.size ? 'meus' : 'todos', area: minhaArea, tarja: 'Todas', busca: '', limite: 40 };
     }
     const st = estadoTar, aud = ehAud(l), G = Graficos;
+    // Resumo da lista (quando ela tem etiquetas): onde estão, bloqueios, crianças e tipos — cada número é um botão
+    function resumoTarjas() {
+      const bt = (attr, val, rot, n, cls) => `<button type="button" class="tr-num${cls ? ' ' + cls : ''}" ${attr}="${esc(val)}"><b>${G.fmt(n)}</b><span>${esc(rot)}</span></button>`;
+      const porArea = areas.map((a) => [a, dados.filter((x) => x.area === a).length]);
+      const fixas = tarjasLista.filter(([k]) => ORD_TJ.includes(k)), tipos = tarjasLista.filter(([k]) => !ORD_TJ.includes(k));
+      const bloq = fixas.filter(([k]) => /bloqueio/i.test(k)), outras = fixas.filter(([k]) => !/bloqueio/i.test(k));
+      const grupo = (tit, html) => html ? `<div class="rotulo">${tit}</div><div class="tr-grade">${html}</div>` : '';
+      return `
+        <div class="cartao tar-resumo" id="tarResumoGeral">
+          <div class="cartao-cab"><h3>${ic('grafico')} Resumo</h3><span class="selo">${G.fmt(dados.length)} processos</span></div>
+          <p class="dica">Toque num número para ver quais são os processos.</p>
+          ${grupo('Onde estão', porArea.length > 1 ? porArea.map(([a, n]) => bt('data-a', a, a, n)).join('') : '')}
+          ${grupo('Bloqueio de valores', bloq.map(([k, n]) => bt('data-tj', k, k, n, 'alerta')).join(''))}
+          ${grupo('Prioridade', outras.map(([k, n]) => bt('data-tj', k, k, n)).join(''))}
+          ${grupo('Por tipo', tipos.map(([k, n]) => bt('data-tj', k, k, n)).join(''))}
+        </div>`;
+    }
     const temTarja = (x) => st.tarja === 'Todas' || (x.tarjas || '').split(' · ').includes(st.tarja);
     const naArea = (x) => st.area === 'Todas' || x.area === st.area;
     UI.topo(l.titulo, (aud ? 'Audiências' : 'Cumprimento') + (l.origem ? ' · ' + l.origem : ''), true);
@@ -1857,6 +1874,7 @@
           <p>${l.orientacao ? esc(l.orientacao).replace(/\n/g, '<br>') : aud ? 'Identificar o tipo de audiência de cada processo e marcá-la na pauta.' : 'Cumprir cada processo e marcar como cumprido.'}</p>
           <p class="dica">${l.prazo ? textoPrazo(l.prazo) + ' · ' : ''}criada em ${UI.dataHora(l.criado_em)}${l.criado_por ? ' por ' + esc(nomeUsuario(l.criado_por)) : ''}</p>
         </div>
+        ${tarjasLista.length ? resumoTarjas() : ''}
         <div class="cartao" id="tarAndamento"></div>
         <div class="cartao">
           <div class="cartao-cab"><h3>${ic('pessoa')} Andamento por final</h3></div>
@@ -1994,6 +2012,15 @@
       const b = e.target.closest('.aba'); if (!b) return;
       st.area = b.dataset.a; st.limite = 40;
       $$('#tarArea .aba').forEach((x) => x.classList.toggle('on', x === b)); tudo();
+    });
+    if ($('#tarResumoGeral')) $('#tarResumoGeral').addEventListener('click', (e) => {
+      const b = e.target.closest('.tr-num'); if (!b) return;
+      if (b.dataset.a) { st.area = b.dataset.a; st.tarja = 'Todas'; } else { st.tarja = b.dataset.tj; st.area = 'Todas'; }
+      st.seq = 'todos'; st.ver = 'todos'; st.limite = 40;
+      $$('#tarArea .aba').forEach((x) => x.classList.toggle('on', x.dataset.a === st.area));
+      $$('#tarTarja .chip').forEach((x) => x.classList.toggle('on', x.dataset.tj === st.tarja));
+      tudo();
+      $('#tarListaCartao').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     if ($('#tarTarja')) $('#tarTarja').addEventListener('click', (e) => {
       const b = e.target.closest('[data-tj]'); if (!b) return;
