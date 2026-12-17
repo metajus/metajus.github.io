@@ -1007,3 +1007,9 @@ a.aviso-100.mini { align-items: flex-start; }
   .mc-proc { grid-template-columns: 1fr; }
   .mc-cobrar { grid-column: 1; grid-row: auto; justify-self: start; }
 }
+
+/* v55 — filtro por etiqueta nas Listas de Cumprimento */
+.tar-tarjas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 4px; }
+.tar-tarjas .rotulo { margin: 0 4px 0 0; }
+.tar-tarjas .chip { padding: 8px 12px; font-size: 13px; }
+.tar-tarjas .chip small { opacity: .8; margin-left: 2px; }
