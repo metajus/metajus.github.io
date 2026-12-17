@@ -1655,7 +1655,7 @@
   //  #/tarefas?id=N     a lista aberta: processos por final, marcar Feito/Pautada
   const TIPOS_AUD = ['Conciliação', 'Instrução e Julgamento', 'Preliminar', 'Júri', 'Outra'];
   const COR_TAR = { feito: '#0ca30c', tipo: '#3987e5', falta: '#5b6680' };
-  let estadoTar = { id: null, ver: 'falta', seq: 'meus', area: 'Todas', busca: '', limite: 40 };
+  let estadoTar = { id: null, ver: 'falta', seq: 'meus', area: 'Todas', tarja: 'Todas', busca: '', limite: 40 };
   let tarRecarregar = null;
 
   const ehAud = (l) => l && l.tipo === 'audiencia';
@@ -1821,10 +1821,22 @@
     const l = t.listas.find((x) => x.id === id);
     if (!l) { UI.render(`<section><div class="vazio">${ic('prancheta')}<p>Esta lista não existe mais.</p><a class="btn secundario" href="#/tarefas">Ver as listas</a></div></section>`); return; }
     const meusSeqs = new Set(S.perfil.sequenciais || []);
-    if (estadoTar.id !== id) estadoTar = { id, ver: 'falta', seq: meusSeqs.size ? 'meus' : 'todos', area: 'Todas', busca: '', limite: 40 };
-    const st = estadoTar, aud = ehAud(l), G = Graficos;
     let dados = itens;
     const areas = [...new Set(dados.map((x) => x.area).filter(Boolean))];
+    // Etiquetas (tarjas) da lista, com quantos processos cada uma tem
+    const contTarjas = new Map();
+    dados.forEach((x) => (x.tarjas || '').split(' · ').filter(Boolean).forEach((k) => contTarjas.set(k, (contTarjas.get(k) || 0) + 1)));
+    const ORD_TJ = ['Decisão de bloqueio', 'Pedido de bloqueio sem decisão', 'Criança ou adolescente'];
+    const pesoTj = (k) => { const i = ORD_TJ.indexOf(k); return i < 0 ? 9 : i; };
+    const tarjasLista = [...contTarjas.entries()].sort((a, b) => pesoTj(a[0]) - pesoTj(b[0]) || b[1] - a[1]);
+    if (estadoTar.id !== id) {
+      // Quem é só do Cartório ou só do Gabinete já abre na sua aba (se a lista tiver essa área)
+      const minhaArea = ['Cartório', 'Gabinete'].includes(S.perfil.setor) && areas.includes(S.perfil.setor) ? S.perfil.setor : 'Todas';
+      estadoTar = { id, ver: 'falta', seq: meusSeqs.size ? 'meus' : 'todos', area: minhaArea, tarja: 'Todas', busca: '', limite: 40 };
+    }
+    const st = estadoTar, aud = ehAud(l), G = Graficos;
+    const temTarja = (x) => st.tarja === 'Todas' || (x.tarjas || '').split(' · ').includes(st.tarja);
+    const naArea = (x) => st.area === 'Todas' || x.area === st.area;
     UI.topo(l.titulo, (aud ? 'Audiências' : 'Cumprimento') + (l.origem ? ' · ' + l.origem : ''), true);
 
     UI.render(`
@@ -1854,6 +1866,7 @@
         <div class="cartao" id="tarListaCartao">
           <div class="segmentado" id="tarVer" role="tablist"></div>
           ${areas.length > 1 ? `<div class="abas" id="tarArea">${['Todas', ...areas].map((a) => `<button class="aba${st.area === a ? ' on' : ''}" data-a="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+          ${tarjasLista.length ? `<div class="tar-tarjas" id="tarTarja"><span class="rotulo">Mostrar só:</span>${[['Todas', dados.length], ...tarjasLista].map(([k, n]) => `<button type="button" class="chip${st.tarja === k ? ' on' : ''}" data-tj="${esc(k)}">${k === 'Todas' ? 'Todos' : esc(k)} <small>${G.fmt(n)}</small></button>`).join('')}</div>` : ''}
           <div class="linha"><input type="search" id="tarBusca" placeholder="Buscar pelo número do processo…" value="${esc(st.busca)}"></div>
           <div class="resumo-lista" id="tarResumo"></div>
           <div class="lista" id="tarLista"></div>
@@ -1889,16 +1902,17 @@
           </div>
         </div>
         ${aud && tipos.length ? `<div class="rotulo">Tipos já identificados</div>${G.barrasH(tipos, { larguraRotulo: 150 })}` : ''}`;
-      const fin = [...Array(10).keys()].map((k) => ({ k, c: contaTar(resumoDeItens(dados), (s) => s === k) }));
-      const sem = contaTar(resumoDeItens(dados), (s) => s == null);
+      const dArea = dados.filter((x) => naArea(x) && temTarja(x));
+      const fin = [...Array(10).keys()].map((k) => ({ k, c: contaTar(resumoDeItens(dArea), (s) => s === k) }));
+      const sem = contaTar(resumoDeItens(dArea), (s) => s == null);
       const tile = (val, rot, c, extra) => `
         <button type="button" class="tar-final${String(st.seq) === String(val) ? ' on' : ''}${extra || ''}" data-seq="${val}">
           ${G.rosca(segsTar(c, aud), { mini: true, tamanho: 34 })}
           <b>${rot}</b><small>${c.total ? `${c.feitos}/${c.total}` : '—'}</small>
         </button>`;
       $('#tarFinais').innerHTML =
-        (meusSeqs.size ? tile('meus', 'Meus', contaTar(resumoDeItens(dados), (s) => meusSeqs.has(s)), ' meus') : '') +
-        tile('todos', 'Todos', geral, ' todos') +
+        (meusSeqs.size ? tile('meus', 'Meus', contaTar(resumoDeItens(dArea), (s) => meusSeqs.has(s)), ' meus') : '') +
+        tile('todos', 'Todos', contaTar(resumoDeItens(dArea)), ' todos') +
         fin.map(({ k, c }) => tile(k, String(k), c, meusSeqs.has(k) ? ' eh-meu' : '')).join('') +
         (sem.total ? tile('sem', 'Sem', sem) : '');
     }
@@ -1906,18 +1920,19 @@
     function desenharLista() {
       const fs = filtroSeq();
       const dig = st.busca.replace(/\D/g, '');
-      const base = dados.filter((x) => fs(x.sequencial) && (st.area === 'Todas' || x.area === st.area) && (!dig || x.numero.replace(/\D/g, '').includes(dig)));
+      const base = dados.filter((x) => fs(x.sequencial) && naArea(x) && temTarja(x) && (!dig || x.numero.replace(/\D/g, '').includes(dig)));
       const falta = base.filter((x) => x.status !== 'feito'), feitos = base.filter((x) => x.status === 'feito');
       const lista = st.ver === 'falta' ? falta : st.ver === 'feito' ? feitos : base;
       const segs = [['falta', 'Falta fazer', falta.length], ['feito', aud ? 'Pautadas' : 'Feitos', feitos.length], ['todos', 'Todos', base.length]];
       const iv = segs.findIndex((s) => s[0] === st.ver);
       $('#tarVer').style.setProperty('--seg', iv);
       $('#tarVer').innerHTML = segs.map(([k, t, n]) => `<button class="${st.ver === k ? 'on' : ''}" data-v="${k}" role="tab">${t} <small>${n}</small></button>`).join('') + '<span class="seg-ind"></span>';
+      const temDet = dados.some((x) => x.providencia || x.tarjas);
       IMPRESSOES.tarefa = () => ({
         titulo: l.titulo,
-        sub: `${l.origem ? l.origem + ' · ' : ''}${st.ver === 'falta' ? 'falta fazer' : st.ver === 'feito' ? (aud ? 'pautadas' : 'feitos') : 'todos'} · ${rotuloSeq()}${st.area !== 'Todas' ? ' · ' + st.area : ''}`,
-        colunas: [{ rot: 'Processo' }, { rot: 'Final' }, { rot: 'Área' }, { rot: 'Dias', num: true }, ...(aud ? [{ rot: 'Audiência' }] : []), { rot: 'Situação' }],
-        linhas: lista.map((x) => [x.numero, x.sequencial == null ? '—' : x.sequencial, x.area || '', x.dias == null ? '' : x.dias, ...(aud ? [x.aud_tipo || ''] : []), x.status === 'feito' ? verboFeito(l) + ' — ' + nomeUsuario(x.feito_por) : 'Falta fazer'])
+        sub: `${l.origem ? l.origem + ' · ' : ''}${st.ver === 'falta' ? 'falta fazer' : st.ver === 'feito' ? (aud ? 'pautadas' : 'feitos') : 'todos'} · ${rotuloSeq()}${st.area !== 'Todas' ? ' · ' + st.area : ''}${st.tarja !== 'Todas' ? ' · só ' + st.tarja : ''}`,
+        colunas: [{ rot: 'Processo' }, { rot: 'Final' }, { rot: 'Área' }, { rot: 'Dias', num: true }, ...(aud ? [{ rot: 'Audiência' }] : []), ...(temDet ? [{ rot: 'Detalhes' }] : []), { rot: 'Situação' }],
+        linhas: lista.map((x) => [x.numero, x.sequencial == null ? '—' : x.sequencial, x.area || '', x.dias == null ? '' : x.dias, ...(aud ? [x.aud_tipo || ''] : []), ...(temDet ? [[x.tarjas, x.providencia].filter(Boolean).join(' — ')] : []), x.status === 'feito' ? verboFeito(l) + ' — ' + nomeUsuario(x.feito_por) : 'Falta fazer'])
       });
       $('#tarResumo').innerHTML = `${botaoImprimir('tarefa')} ${lista.length} processo(s) ${rotuloSeq()}${lista.length && st.ver !== 'feito' ? ` <button class="btn mini" data-tacao="copiarTodos">${ic('copiar')} Copiar os números</button>` : ''}`;
       if (!lista.length) {
@@ -1978,7 +1993,12 @@
     if ($('#tarArea')) $('#tarArea').addEventListener('click', (e) => {
       const b = e.target.closest('.aba'); if (!b) return;
       st.area = b.dataset.a; st.limite = 40;
-      $$('#tarArea .aba').forEach((x) => x.classList.toggle('on', x === b)); desenharLista();
+      $$('#tarArea .aba').forEach((x) => x.classList.toggle('on', x === b)); tudo();
+    });
+    if ($('#tarTarja')) $('#tarTarja').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-tj]'); if (!b) return;
+      st.tarja = b.dataset.tj; st.limite = 40;
+      $$('#tarTarja .chip').forEach((x) => x.classList.toggle('on', x === b)); tudo();
     });
     $('#tarBusca').addEventListener('input', (e) => { st.busca = e.target.value; desenharLista(); });
 
@@ -2023,7 +2043,7 @@
     $('#tarResumo').addEventListener('click', (e) => {
       if (!e.target.closest('[data-tacao="copiarTodos"]')) return;
       const fs = filtroSeq(), dig = st.busca.replace(/\D/g, '');
-      const nums = dados.filter((x) => fs(x.sequencial) && (st.area === 'Todas' || x.area === st.area) && (!dig || x.numero.replace(/\D/g, '').includes(dig)) && (st.ver === 'todos' || x.status !== 'feito')).map((x) => x.numero);
+      const nums = dados.filter((x) => fs(x.sequencial) && naArea(x) && temTarja(x) && (!dig || x.numero.replace(/\D/g, '').includes(dig)) && (st.ver === 'todos' || x.status !== 'feito')).map((x) => x.numero);
       UI.copiar(nums.join('\n'), nums.length + ' número(s) copiados, um por linha. Cole no SAJ ou numa planilha.');
     });
     const adm = $('.tar-admin');

@@ -414,11 +414,15 @@
   }
   const RE_SAUDE = /doen|defici|idos|crian|adolesc|gestant|autis|neoplas|cancer|hiv|saude|saúde|tea\b/i;
   const RE_CNJ_INC = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}(\/\d{1,4})?/; // aceita incidentes (/01)
+  // Etiquetas que a chefia usa nos levantamentos e que ficam como estão
+  const TARJAS_FIXAS = new Set(['Decisão de bloqueio', 'Pedido de bloqueio sem decisão', 'Criança ou adolescente',
+    'TEA (autismo)', 'Câncer', 'Medicamentos', 'Cirurgia ou exame', 'Terapias', 'UTI ou home care', 'Saúde mental',
+    'Insumos ou órteses', 'Plano de saúde', 'Outros tratamentos']);
   function limparTarjas(v) {
     const t = txt(v);
     if (!t) return '';
     const partes = t.split(/\s*(?:\/|,|;|\|| e )\s*/).map((x) => x.trim()).filter(Boolean)
-      .map((x) => RE_SAUDE.test(x) ? 'Prioridade legal' : x.replace(/^portador de\s*/i, ''));
+      .map((x) => TARJAS_FIXAS.has(x) ? x : RE_SAUDE.test(x) ? 'Prioridade legal' : x.replace(/^portador de\s*/i, ''));
     return [...new Set(partes)].join(' · ').slice(0, 160);
   }
   function areaTexto(v) {
