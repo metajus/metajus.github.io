@@ -1020,3 +1020,4 @@ a.aviso-100.mini { align-items: flex-start; }
 .tr-num span { font-size: 12.5px; color: var(--suave); line-height: 1.25; }
 .tr-num.alerta { border-color: rgba(250, 178, 25, .45); background: rgba(250, 178, 25, .08); }
 .tr-num.alerta b { color: #ffd58a; }
+.pdf-caixa small b { font-size: inherit; }
