@@ -150,6 +150,12 @@
     // Documentos no celular: a folha é desenhada como imagem branca (html2canvas) antes de imprimir,
     // igual às listas — assim o modo escuro do celular não deixa a folha preta.
     // Se não der para desenhar, imprime do jeito de sempre.
+    // iPhone/iPad: o iOS bloqueia a impressão no app instalado (ícone da tela de início).
+    // Lá a folha vira um PDF e o botão "Imprimir" abre o Compartilhar do iPhone, que tem a opção Imprimir.
+    if (ehIOS() && !opcoes.direto && (tipo === 'lista' || (tipo === 'doc' && area.querySelector('.folha')))) {
+      return pdfIOS(area, titulo, tipo)
+        .catch((e) => { console.error(e); imprimir(html, Object.assign({}, opcoes, { direto: true })); });
+    }
     if (tipo === 'doc' && precisaImagem() && area.querySelector('.folha') && !opcoes.direto) {
       return folhasEmImagens(area)
         .then((h) => imprimir(h, { titulo, tipo: 'imagens' }))
@@ -234,6 +240,54 @@
       if (e.target === d || (b && b.dataset.a === 'fechar')) d.remove();
     });
     document.body.appendChild(d);
+  }
+  // ------------------- iPhone: PDF + Compartilhar > Imprimir -------------------
+  async function pdfIOS(area, titulo, tipo) {
+    if (tipo === 'lista') {
+      const espera = telaEspera();
+      const b = espera.querySelector('b'); if (b) b.textContent = 'Preparando a impressão…';
+      try { const doc = await montarPdfLista(area, titulo); return prontoIOS(espera, await doc.save(), titulo, doc.getPageCount()); }
+      catch (e) { espera.remove(); throw e; }
+    }
+    const html = await folhasEmImagens(area);
+    const urls = [...html.matchAll(/src="([^"]+)"/g)].map((m) => m[1]);
+    const espera = telaEspera();
+    const b = espera.querySelector('b'); if (b) b.textContent = 'Preparando a impressão…';
+    try {
+      const { PDFDocument } = await carregarPdfLib();
+      const doc = await PDFDocument.create();
+      const W = 595.28, H = 841.89; // A4 em pontos
+      for (const u of urls) {
+        const img = await doc.embedJpg(await (await fetch(u)).arrayBuffer());
+        doc.addPage([W, H]).drawImage(img, { x: 0, y: 0, width: W, height: H });
+        URL.revokeObjectURL(u);
+      }
+      return prontoIOS(espera, await doc.save(), titulo, urls.length);
+    } catch (e) { espera.remove(); throw e; }
+  }
+  function prontoIOS(espera, bytes, titulo, nPag) {
+    const nome = (titulo || 'MetaJus').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w-]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) + '.pdf';
+    const arquivo = new File([bytes], nome, { type: 'application/pdf' });
+    const url = URL.createObjectURL(arquivo);
+    const podeCompartilhar = !!(navigator.canShare && navigator.canShare({ files: [arquivo] }));
+    espera.innerHTML = `<div class="pdf-caixa">
+        <b>Pronto para imprimir</b><small>${nPag} folha(s)</small>
+        <button type="button" class="btn primario" data-a="imp">Imprimir</button>
+        <small>${podeCompartilhar ? 'Na janela que abrir, toque em <b>Imprimir</b> (se não aparecer, role a lista para baixo).' : 'O PDF vai abrir. Toque no botão de compartilhar e depois em <b>Imprimir</b>.'}</small>
+        <a class="btn mini" href="${url}" target="_blank" rel="noopener" data-a="abrir">Abrir o PDF</a>
+        <button type="button" class="btn mini" data-a="fechar">Fechar</button>
+      </div>`;
+    const fechar = () => { espera.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); };
+    espera.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-a]');
+      if (b && b.dataset.a === 'imp') {
+        if (podeCompartilhar) {
+          navigator.share({ files: [arquivo], title: titulo }).catch((er) => { if (er && er.name !== 'AbortError') window.open(url, '_blank'); });
+        } else window.open(url, '_blank');
+        return;
+      }
+      if (e.target === espera || (b && b.dataset.a === 'fechar')) fechar();
+    });
   }
   function ehCelular() {
     return /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
